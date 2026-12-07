@@ -8,7 +8,7 @@
   const existing = root.BEDAYA_CONFIG || {};
   root.BEDAYA_CONFIG = Object.assign({
     // Fill these two values after creating your free Supabase project (see DEPLOYMENT_GUIDE.md)
-    SUPABASE_URL: 'https://coyrgdngxwqqqsyipdyg.supabase.co',
+    SUPABASE_URL: 'https://coyrgdngxvqqqsyipdyg.supabase.co',
     SUPABASE_ANON_KEY: 'sb_publishable_haxxFBBRjNpnjTHj8ZJ2Mw_3sz7wrFt',
     // Verified public Islamic APIs
     ALADHAN_API_BASE: 'https://api.aladhan.com/v1',
