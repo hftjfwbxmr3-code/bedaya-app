@@ -663,6 +663,42 @@
     updateAudioControlsUI();
   }
 
+  function syncLegacyIntoLocalState() {
+    const legacy = safeReadLegacy();
+    if (legacy && typeof legacy === 'object' && Object.keys(legacy).length > 0) {
+      syncMgr.localState = MergeMod.mergeFullState(legacy, syncMgr.localState, []);
+    }
+  }
+
+  function applyMergedToLegacy(merged) {
+    if (!merged || typeof merged !== 'object') return;
+    try {
+      const current = safeReadLegacy();
+      const updated = Object.assign({}, current, {
+        days: merged.days || current.days || {},
+        tasbih: merged.tasbih || current.tasbih || {},
+        habits: merged.habits || current.habits || {},
+        qada: merged.qada || current.qada || {},
+        wird: merged.wird || current.wird || {},
+        adhkar: merged.adhkar || current.adhkar || {}
+      });
+      if (merged.tasbihLifetime != null && updated.tasbih) {
+        updated.tasbih.lifetimeTotal = Math.max(Number(updated.tasbih.lifetimeTotal || 0), Number(merged.tasbihLifetime || 0));
+      }
+      localStorage.setItem('mihrab_os_v1', JSON.stringify(updated));
+    } catch (_) {}
+  }
+
+  const _origSyncNow = syncMgr.syncNow.bind(syncMgr);
+  syncMgr.syncNow = async function () {
+    syncLegacyIntoLocalState();
+    const res = await _origSyncNow();
+    if (res && res.ok && res.merged) {
+      applyMergedToLegacy(res.merged);
+    }
+    return res;
+  };
+
   root.addEventListener('DOMContentLoaded', async () => {
     injectHeaderControls();
     syncMgr.subscribe(renderSyncPill);
@@ -670,6 +706,17 @@
     enhanceAdhkarTab();
     enhancePrayerAlertsTab();
     enhanceSpiritualTab();
+
+    // Watch legacy saves so prayers/tasbih/habits sync automatically
+    let _lastLegacySig = localStorage.getItem('mihrab_os_v1') || '';
+    setInterval(() => {
+      const cur = localStorage.getItem('mihrab_os_v1') || '';
+      if (cur && cur !== _lastLegacySig) {
+        _lastLegacySig = cur;
+        syncLegacyIntoLocalState();
+        syncMgr.saveLocalState(syncMgr.localState).catch(() => {});
+      }
+    }, 3000);
 
     root.addEventListener('online', () => syncMgr.syncNow());
     root.addEventListener('offline', () => {
