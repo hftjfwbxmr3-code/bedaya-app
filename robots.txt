@@ -1,2 +1,4 @@
 User-agent: *
 Allow: /
+
+Sitemap: https://hftjfwbxmr3-code.github.io/bedaya-app/sitemap.xml
