@@ -2067,7 +2067,7 @@
         const loc = state.location;
         const methodLabel = (CALC_METHODS[loc.method] || CALC_METHODS.egypt).label;
         document.getElementById('headerCityBadge').textContent = loc.name;
-        document.title = `بداية — صفحة جديدة مع ربنا | ${loc.name}`;
+      
         document.getElementById('bannerLocationText').textContent = `📍 التوقيت المحلي: ${loc.name} (${methodLabel})`;
         document.getElementById('bannerQiblaText').textContent = `🧭 القبلة: ${PrayerEngine.computeQiblaAngle(loc.lat, loc.lng)}°`;
       }
