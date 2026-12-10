@@ -54,68 +54,67 @@
     return sharedAudioCtx;
   }
 
-  /**
-   * Loud, clear, longer Web Audio call + optional Arabic SpeechSynthesis
-   */
-  function playLoudAlert(kind = 'adhan') {
+  let adhanAudioEl = null;
+  const REAL_ADHAN_URLS = {
+    adhan: 'https://www.islamcan.com/audio/adhan/azan2.mp3',
+    iqama: 'https://www.islamcan.com/audio/adhan/azan1.mp3'
+  };
+
+  function stopLoudAlert() {
     try {
-      const ctx = getAudioCtx();
-      if (ctx) {
-        const master = ctx.createGain();
-        master.gain.value = 0.92;
-        master.connect(ctx.destination);
-
-        // Adhan: rich resonant 5-note rising phrase (~3.4s); Iqama: crisp double 3-note call (~2.6s)
-        const sequence = kind === 'iqama'
-          ? [
-              { f: 587.33, t: 0.00, d: 0.42 },
-              { f: 783.99, t: 0.45, d: 0.55 },
-              { f: 587.33, t: 1.20, d: 0.42 },
-              { f: 783.99, t: 1.65, d: 0.70 }
-            ]
-          : [
-              { f: 440.00, t: 0.00, d: 0.55 },
-              { f: 523.25, t: 0.60, d: 0.55 },
-              { f: 659.25, t: 1.20, d: 0.65 },
-              { f: 587.33, t: 1.95, d: 0.55 },
-              { f: 523.25, t: 2.55, d: 0.85 }
-            ];
-
-        sequence.forEach(n => {
-          [1, 2].forEach((harmonic, hIdx) => {
-            const osc = ctx.createOscillator();
-            const g = ctx.createGain();
-            osc.type = hIdx === 0 ? 'triangle' : 'sine';
-            osc.frequency.value = n.f * harmonic;
-            const peak = hIdx === 0 ? 0.65 : 0.25;
-            const start = ctx.currentTime + n.t;
-            g.gain.setValueAtTime(0.001, start);
-            g.gain.exponentialRampToValueAtTime(peak, start + 0.04);
-            g.gain.exponentialRampToValueAtTime(0.001, start + n.d);
-            osc.connect(g);
-            g.connect(master);
-            osc.start(start);
-            osc.stop(start + n.d + 0.05);
-          });
-        });
-      }
-
-      if ('speechSynthesis' in root) {
-        try {
-          root.speechSynthesis.cancel();
-          const utter = new SpeechSynthesisUtterance(
-            kind === 'iqama'
-              ? 'قد قامت الصلاة، قد قامت الصلاة'
-              : 'الله أكبر الله أكبر، حان الآن وقت الصلاة'
-          );
-          utter.lang = 'ar-EG';
-          utter.volume = 1;
-          utter.rate = 0.9;
-          root.speechSynthesis.speak(utter);
-        } catch (_) {}
+      if (adhanAudioEl) {
+        adhanAudioEl.pause();
+        adhanAudioEl.currentTime = 0;
       }
     } catch (_) {}
   }
+
+  function playFallbackChime(kind = 'adhan') {
+    try {
+      const ctx = getAudioCtx();
+      if (!ctx) return;
+      const master = ctx.createGain();
+      master.gain.value = 0.55;
+      master.connect(ctx.destination);
+      const notes = kind === 'iqama' ? [587.33, 783.99] : [440.00, 554.37, 659.25];
+      notes.forEach((f, idx) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = f;
+        const start = ctx.currentTime + idx * 0.22;
+        g.gain.setValueAtTime(0.001, start);
+        g.gain.exponentialRampToValueAtTime(0.35, start + 0.04);
+        g.gain.exponentialRampToValueAtTime(0.001, start + 0.75);
+        osc.connect(g);
+        g.connect(master);
+        osc.start(start);
+        osc.stop(start + 0.8);
+      });
+    } catch (_) {}
+  }
+
+  /**
+   * Real Muezzin Adhan MP3 playback (replaces robotic SpeechSynthesis), with gentle chime offline fallback
+   */
+  function playLoudAlert(kind = 'adhan') {
+    try {
+      stopLoudAlert();
+      const src = REAL_ADHAN_URLS[kind] || REAL_ADHAN_URLS.adhan;
+      if (!adhanAudioEl) adhanAudioEl = new Audio();
+      adhanAudioEl.src = src;
+      adhanAudioEl.volume = 1.0;
+      adhanAudioEl.onerror = () => playFallbackChime(kind);
+      const p = adhanAudioEl.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => playFallbackChime(kind));
+      }
+    } catch (_) {
+      playFallbackChime(kind);
+    }
+  }
+  root.BedayaPlayAdhan = playLoudAlert;
+  root.BedayaStopAdhan = stopLoudAlert;
 
   function renderSyncPill(snap) {
     const pill = document.getElementById('bedaya-sync-pill');
@@ -346,8 +345,9 @@
           <p id="b2-iqama-live-status" class="text-xs text-stone-600 mt-0.5">حدد مدة الإقامة لكل صلاة، وجرّب صوت الأذان والإقامة مباشرة.</p>
         </div>
         <div class="flex flex-wrap gap-2">
-          <button id="b2-test-adhan" type="button" class="px-3 py-1.5 rounded-xl bg-[#1B4332] text-white text-xs font-bold">🔊 اختبار الأذان</button>
-          <button id="b2-test-iqama" type="button" class="px-3 py-1.5 rounded-xl bg-amber-700 text-white text-xs font-bold">🔔 اختبار الإقامة</button>
+          <button id="b2-test-adhan" type="button" class="px-3 py-1.5 rounded-xl bg-[#1B4332] text-white text-xs font-bold">🔊 تشغيل الأذان</button>
+          <button id="b2-test-iqama" type="button" class="px-3 py-1.5 rounded-xl bg-amber-700 text-white text-xs font-bold">🔔 أذان الإقامة</button>
+          <button id="b2-stop-adhan" type="button" class="px-3 py-1.5 rounded-xl bg-stone-200 text-stone-800 text-xs font-bold">⏹ إيقاف الصوت</button>
         </div>
       </div>
       <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
@@ -377,6 +377,7 @@
 
     document.getElementById('b2-test-adhan').onclick = () => playLoudAlert('adhan');
     document.getElementById('b2-test-iqama').onclick = () => playLoudAlert('iqama');
+    document.getElementById('b2-stop-adhan').onclick = () => stopLoudAlert();
 
     // Hook existing header "تجربة الصوت" button to loud alert too
     const hdrSound = document.getElementById('btnTestSound');
