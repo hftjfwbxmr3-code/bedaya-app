@@ -511,7 +511,7 @@
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label class="block text-xs font-bold text-stoneMuted mb-1">المكان ومدة المواصلات (بالدقائق)</label>
-                <input id="profCommute" type="text" placeholder="مثلاً: الزقازيق - 45 دقيقة مواصلات" class="w-full px-3 py-2 rounded-lg bg-parchment border border-sandstone text-sm" />
+                <input id="profCommute" type="text" placeholder="مثلاً:  45 دقيقة مواصلات" class="w-full px-3 py-2 rounded-lg bg-parchment border border-sandstone text-sm" />
               </div>
               <div>
                 <label class="block text-xs font-bold text-stoneMuted mb-1">هل بتعرف تصلي بره البيت؟</label>
@@ -535,8 +535,7 @@
         <!-- Smart Tailored Advice + Self-Development -->
         <div class="lg:col-span-6 space-y-5">
           <div class="bg-alabaster border border-sandstone rounded-2xl p-5 shadow-sm space-y-3">
-            <h3 class="text-lg font-bold text-emeraldDeep">💡 خطتك الواقعية حسب يومك ومواعيد أبو كبير</h3>
-            <div id="lifestyleAdviceBox" class="space-y-2.5 text-sm leading-relaxed"></div>
+<h3 class="text-lg font-bold text-emeraldDeep">💡 خطتك الواقعية حسب يومك ومواعيد <span id="lifestyleCityLabel">مدينتك</span></h3>            <div id="lifestyleAdviceBox" class="space-y-2.5 text-sm leading-relaxed"></div>
           </div>
 
           <div class="bg-alabaster border border-sandstone rounded-2xl p-5 shadow-sm space-y-3">
@@ -2092,6 +2091,8 @@
         document.getElementById('headerCityBadge').textContent = loc.name;
         document.getElementById('bannerLocationText').textContent = `📍 التوقيت المحلي: ${loc.name} (${methodLabel})`;
         document.getElementById('bannerQiblaText').textContent = `🧭 القبلة: ${PrayerEngine.computeQiblaAngle(loc.lat, loc.lng)}°`;
+        const lcl = document.getElementById('lifestyleCityLabel');
+        if (lcl) lcl.textContent = loc.name;
       }
 
       function renderPrayerTimesStrip() {
@@ -2405,7 +2406,7 @@
         } else if (p.prayOutside === 'hard') {
           tips.push(`<div class="p-3 rounded-xl bg-emeraldSoft border border-emeraldMid/30"><strong>🎒 حل عدم وجود مكان:</strong> حط في شنطتك سجادة جيب صغيرة (أو حتى مناديل نضيفة) واتوضأ من البيت؛ في الكلية أو الشغل 5 دقايق في أي ركن هادي تخلص بيهم فرضك وتاخد راحة نفسية طول اليوم.</div>`);
         } else {
-          tips.push(`<div class="p-3 rounded-xl bg-emeraldSoft border border-emeraldMid/30"><strong>🕌 ميزة كبيرة:</strong> وجود مسجد أو مصلى قريب نعمة؛ اربط صلاة الظهر أو العصر ببريك الأكل أو بين المحاضرات عشان تبقى عادة ثابتة.</div>`);
+          tips.push(`<div class="p-3 rounded-xl bg-emeraldSoft border border-emeraldMid/30"><strong>🕌 ميزة كبيرة:</strong> وجود مسجد أو مصلى قريب نعمة؛ اربط صلاة الظهر أو العصر ببريك الأكل أو ${p.role === 'college' ? 'بين المحاضرات' : 'في وقت استراحة الشغل'} عشان تبقى عادة ثابتة.</div>`);
         }
 
         if (p.notes && p.notes.includes('سهر')) {
