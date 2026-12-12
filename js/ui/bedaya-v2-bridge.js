@@ -809,7 +809,11 @@
             <button id="b2-btn-save-push-prefs" type="button" class="px-2.5 py-1 rounded-lg bg-emeraldDeep text-alabaster font-bold">💾 حفظ الإعدادات</button>
           </div>
         </div>
-        <div id="b2-bg-push-status" class="text-[11px] text-stoneMuted"></div>
+        <div id="b2-bg-push-status" class="text-[11px] text-stoneMuted font-bold"></div>
+        <div id="b2-push-diag-panel" class="p-2.5 rounded-xl bg-parchment border border-sandstone text-[11px] text-ink space-y-1">
+          <div class="font-bold text-emeraldDeep">📊 حالة الإشعارات:</div>
+          <div id="b2-push-diag-lines" class="space-y-0.5 text-stoneMuted">جاري الفحص...</div>
+        </div>
         <div class="text-[10px] text-stoneMuted leading-relaxed">
           📱 <strong>ملاحظة الأجهزة:</strong> على <strong>iPhone/iPad (iOS 16.4+)</strong> لا تعمل إشعارات الويب إلا بعد «إضافة إلى الشاشة الرئيسية». على <strong>Android</strong> قد يؤخر وضع توفير البطارية وصول الإشعارات، استثنِ Chrome من تحسين البطارية لضمان انتظامها.
         </div>
@@ -861,12 +865,25 @@
       };
     }
 
+    let lastPushTestDiag = null;
+    let lastDbPushError = '';
+
     async function ensurePushJwtSession() {
+      if (!syncMgr.session?.access_token) {
+        try {
+          const cached = localStorage.getItem('bedaya_auth_session_v1');
+          if (cached) {
+            const parsed = JSON.parse(cached);
+            if (parsed?.access_token && parsed?.user?.id) syncMgr.session = parsed;
+          }
+        } catch (_) {}
+      }
       if (!syncMgr.session?.access_token && syncMgr.cloud?.isConfigured?.()) {
         try {
           const anon = await syncMgr.cloud.signInAnonymously();
           if (anon?.access_token) {
             syncMgr.session = anon;
+            try { localStorage.setItem('bedaya_auth_session_v1', JSON.stringify(anon)); } catch (_) {}
             await syncMgr.db?.put?.(SyncMod.STORES.META, 'auth_session', anon).catch(() => {});
           }
         } catch (_) {}
@@ -886,6 +903,26 @@
       const raw = atob(b64 + '='.repeat((4 - b64.length % 4) % 4));
       const keyArr = new Uint8Array([...raw].map(c => c.charCodeAt(0)));
       return await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyArr });
+    }
+
+    async function fetchDbSubscriptionRows(sess) {
+      if (!sess?.access_token || !sess?.user?.id || !CFG.SUPABASE_URL) return { rows: [], error: null };
+      try {
+        const r = await fetch(`${CFG.SUPABASE_URL}/rest/v1/bedaya_push_subscriptions?user_id=eq.${encodeURIComponent(sess.user.id)}&select=id,endpoint,user_id,enabled`, {
+          headers: {
+            'apikey': CFG.SUPABASE_ANON_KEY,
+            'Authorization': `Bearer ${sess.access_token}`
+          }
+        });
+        if (!r.ok) {
+          const errObj = await r.json().catch(() => ({}));
+          return { rows: [], error: `HTTP ${r.status} (${errObj.code || ''}): ${errObj.message || ''}` };
+        }
+        const rows = await r.json().catch(() => []);
+        return { rows: Array.isArray(rows) ? rows : [], error: null };
+      } catch (e) {
+        return { rows: [], error: String(e?.message || e) };
+      }
     }
 
     async function upsertSubscriptionToDb(sub, allowRotate = true) {
@@ -919,41 +956,75 @@
         }, prefs))
       });
       if (!res.ok) {
-        const errTxt = await res.text().catch(() => '');
-        // If this endpoint belonged to a previous anonymous user_id, rotate to a fresh push subscription
+        const errBody = await res.json().catch(async () => ({ message: await res.text().catch(() => '') }));
         if (allowRotate && (res.status === 403 || res.status === 409) && CFG.VAPID_PUBLIC_KEY) {
           try {
             const freshSub = await resubscribeFreshPush();
             if (freshSub) return await upsertSubscriptionToDb(freshSub, false);
           } catch (_) {}
         }
-        if (res.status === 403 && errTxt.includes('42501')) {
-          if (errTxt.toLowerCase().includes('row-level security')) {
-            throw new Error('HTTP 403 (42501 RLS): سياسة RLS تمنع الحفظ — تأكد من تنفيذ schema.sql وتفعيل Anonymous Sign-in');
-          }
-          throw new Error('HTTP 403 (42501 GRANT): نقص صلاحية GRANT للجدول — نفّذ schema.sql في Supabase SQL Editor');
-        }
-        throw new Error(`HTTP ${res.status}${errTxt ? ': ' + errTxt.slice(0, 100) : ''}`);
+        const detail = [errBody.code, errBody.message, errBody.details, errBody.hint].filter(Boolean).join(' | ');
+        throw new Error(`HTTP ${res.status}: ${detail || 'فشل الحفظ في القاعدة'}`);
       }
+      // Verify row actually exists in DB via SELECT
+      const check = await fetchDbSubscriptionRows(sess);
+      if (check.error) {
+        throw new Error(`تم الحفظ لكن فشل التحقق: ${check.error}`);
+      }
+      if (!check.rows.length) {
+        throw new Error('لم يُعثر على الصف بعد الحفظ (تأكد من سياسة RLS SELECT للمستخدم)');
+      }
+      lastDbPushError = '';
       return jsonSub.endpoint;
     }
 
-    async function refreshBgPushUI() {
+    async function refreshBgPushUI(keepStatusText = false) {
       if (!pushBtn || !pushStatus) return;
+      const diagEl = document.getElementById('b2-push-diag-lines');
       try {
-        if (!('Notification' in window) || !('serviceWorker' in navigator)) return;
-        const reg = await navigator.serviceWorker.getRegistration('./sw.js');
+        const perm = ('Notification' in window) ? Notification.permission : 'unsupported';
+        const reg = ('serviceWorker' in navigator) ? await navigator.serviceWorker.getRegistration('./sw.js') : null;
+        const swActive = Boolean(reg?.active);
+        const swScope = reg?.scope ? new URL(reg.scope).pathname : 'غير مسجّل';
         const sub = await reg?.pushManager?.getSubscription();
-        if (sub && Notification.permission === 'granted') {
+        let endpointHost = 'لا يوجد';
+        try { if (sub?.endpoint) endpointHost = new URL(sub.endpoint).hostname; } catch (_) {}
+
+        const sess = await ensurePushJwtSession();
+        const dbCheck = sess?.access_token ? await fetchDbSubscriptionRows(sess) : { rows: [], error: 'لا توجد جلسة JWT' };
+        const dbCount = dbCheck.rows.length;
+        if (dbCheck.error) lastDbPushError = dbCheck.error;
+
+        if (diagEl) {
+          const testLine = lastPushTestDiag
+            ? `stage=${lastPushTestDiag.stage || '-'}, found=${lastPushTestDiag.found ?? '-'}, pushStatus=${lastPushTestDiag.pushStatus ?? '-'}`
+            : 'لم يُختبر بعد';
+          diagEl.innerHTML = `
+            <div>• إذن المتصفح (Notification.permission): <bdi dir="ltr" class="font-bold text-ink">${perm}</bdi></div>
+            <div>• Service Worker: <bdi dir="ltr" class="font-bold text-ink">${swActive ? 'نشط' : 'غير نشط'} (${escapeHtml(swScope)})</bdi></div>
+            <div>• اشتراك المتصفح: <bdi dir="ltr" class="font-bold text-ink">${sub ? 'موجود (' + escapeHtml(endpointHost) + ')' : 'غير موجود'}</bdi></div>
+            <div>• صفوف القاعدة لهذا المستخدم: <bdi dir="ltr" class="font-bold ${dbCount > 0 ? 'text-emeraldDeep' : 'text-terracotta'}">${dbCount}</bdi>${dbCheck.error ? ` <span class="text-terracotta">(${escapeHtml(dbCheck.error)})</span>` : ''}</div>
+            <div>• آخر نتيجة اختبار: <bdi dir="ltr" class="font-bold text-ink">${escapeHtml(testLine)}</bdi></div>
+          `;
+        }
+
+        if (sub && perm === 'granted' && dbCount > 0) {
           localStorage.setItem('bedaya_bg_push_enabled_v1', '1');
           pushBtn.textContent = '✅ إشعارات الخلفية مفعّلة';
           pushBtn.className = 'px-3 py-1.5 rounded-xl bg-emeraldDeep text-alabaster text-xs font-bold ring-2 ring-goldAntique/70';
-          pushStatus.textContent = '✅ الاشتراك نشط على هذا الجهاز ومربوط بقاعدة البيانات.';
+          if (!keepStatusText) pushStatus.textContent = '✅ الاشتراك نشط ومؤكد في قاعدة البيانات.';
+          btnDisablePushRef?.classList.remove('hidden');
+          btnTestPushRef?.classList.remove('hidden');
+        } else if (sub && perm === 'granted' && dbCount === 0) {
+          pushBtn.textContent = '🔄 إعادة ربط الاشتراك بالقاعدة';
+          pushBtn.className = 'px-3 py-1.5 rounded-xl bg-terracotta text-alabaster text-xs font-bold';
+          if (!keepStatusText) pushStatus.textContent = `⚠️ الاشتراك موجود محليًا لكنه غير محفوظ في القاعدة${lastDbPushError ? ': ' + lastDbPushError : ''}`;
           btnDisablePushRef?.classList.remove('hidden');
           btnTestPushRef?.classList.remove('hidden');
         } else {
           pushBtn.textContent = '🔔 تفعيل الإشعارات';
           pushBtn.className = 'px-3 py-1.5 rounded-xl bg-emeraldDeep text-alabaster text-xs font-bold';
+          if (!keepStatusText && perm === 'denied') pushStatus.textContent = '⚠️ إذن الإشعارات مرفوض من المتصفح.';
           btnDisablePushRef?.classList.add('hidden');
           btnTestPushRef?.classList.add('hidden');
         }
@@ -1039,31 +1110,44 @@
           pushStatus.textContent = '⚠️ لا يوجد اشتراك نشط لاختباره.';
           return;
         }
+        const sess = await ensurePushJwtSession();
+        if (!sess?.access_token) {
+          pushStatus.textContent = '⚠️ تعذر الحصول على جلسة مصادقة صالحة.';
+          return;
+        }
         pushStatus.textContent = '⏳ جاري إرسال إشعار تجريبي من الخلفية...';
-        const callTest = async (endpoint) => {
+        const callTest = async () => {
           const r = await fetch(`${CFG.SUPABASE_URL}/functions/v1/send-prayer-push`, {
             method: 'POST',
             headers: {
               'apikey': CFG.SUPABASE_ANON_KEY,
+              'Authorization': `Bearer ${sess.access_token}`,
               'Content-Type': 'application/json'
             },
-            body: JSON.stringify({ action: 'test_push', endpoint })
+            body: JSON.stringify({ action: 'test_push' })
           });
           const d = await r.json().catch(() => ({}));
+          lastPushTestDiag = {
+            stage: d.stage || (r.ok ? 'send' : 'error'),
+            found: d.found ?? 0,
+            pushStatus: d.pushStatus ?? r.status
+          };
           return { ok: r.ok && d.ok, status: r.status, data: d };
         };
-        let out = await callTest(sub.endpoint);
-        if (!out.ok && (out.status === 404 || String(out.data?.error || '').includes('not found'))) {
-          pushStatus.textContent = '⏳ جاري مزامنة الاشتراك مع قاعدة البيانات وإعادة المحاولة...';
-          const syncedEndpoint = await upsertSubscriptionToDb(sub, true);
-          out = await callTest(syncedEndpoint);
+        let out = await callTest();
+        if (!out.ok && (out.data?.stage === 'lookup' || out.status === 404)) {
+          pushStatus.textContent = '⏳ الاشتراك غير موجود بالقاعدة — جاري الحفظ والمحاولة مرة أخرى...';
+          await upsertSubscriptionToDb(sub, true);
+          out = await callTest();
         }
+        await refreshBgPushUI(true);
         if (!out.ok) {
-          throw new Error(out.data?.error || `HTTP ${out.status}`);
+          throw new Error(`[${lastPushTestDiag?.stage || 'err'}] ${out.data?.error || `HTTP ${out.status}`}`);
         }
-        pushStatus.textContent = '✅ تم إرسال الإشعار التجريبي من الخلفية بنجاح!';
+        pushStatus.textContent = `✅ تم إرسال الإشعار التجريبي بنجاح (stage=${out.data.stage}, found=${out.data.found}, pushStatus=${out.data.pushStatus})!`;
       } catch (err) {
         pushStatus.textContent = `⚠️ فشل الإشعار التجريبي: ${err?.message || err}`;
+        await refreshBgPushUI(true);
       }
     });
 
@@ -1309,6 +1393,80 @@
     let lastMicErrCode = '';
     let activeMicLang = 'ar-SA';
     let lastPermState = 'unknown';
+    let standaloneMicTestResult = 'not_run';
+    let standaloneMicMsg = '';
+    let micEventLog = [];
+    let micSessionStartMs = 0;
+    let cachedAudioInputCount = null;
+    let cachedUaData = null;
+
+    try {
+      navigator.mediaDevices?.enumerateDevices?.().then(devs => {
+        cachedAudioInputCount = devs.filter(d => d.kind === 'audioinput').length;
+      }).catch(() => {});
+    } catch (_) {}
+    try {
+      navigator.userAgentData?.getHighEntropyValues?.(['model', 'platformVersion']).then(v => {
+        cachedUaData = { model: v.model || '', platformVersion: v.platformVersion || '' };
+      }).catch(() => {});
+    } catch (_) {}
+
+    function pushMicEvent(evName, detail = '') {
+      const tMs = micSessionStartMs ? Math.round(performance.now() - micSessionStartMs) : 0;
+      micEventLog.push(detail ? { event: evName, tMs, detail } : { event: evName, tMs });
+      if (micEventLog.length > 30) micEventLog.shift();
+    }
+
+    function getSmartNotAllowedMessage() {
+      let isIframe = false;
+      try { isIframe = window.top !== window.self; } catch (_) { isIframe = true; }
+      if (isIframe) {
+        return '⚠️ الصفحة تعمل داخل إطار (iframe) يمنع المايك — افتح الصفحة مستقلة.';
+      }
+      if (lastPermState === 'granted') {
+        if (standaloneMicTestResult === 'passed') {
+          return '⚠️ الميكروفون سليم على مستوى Chrome، والمشكلة في خدمة التعرف على الكلام من Google بجهازك: افتح تطبيق Google ← الأذونات ← الميكروفون ← سماح، وتأكد من تفعيل Speech Services by Google، وجرّب الإملاء الصوتي في الكيبورد.';
+        }
+        if (standaloneMicTestResult === 'NotAllowedError') {
+          return '⚠️ إذن Chrome على مستوى نظام Android مرفوض: افتح إعدادات الهاتف ← التطبيقات ← Chrome ← الأذونات ← الميكروفون ← سماح.';
+        }
+        return '⚠️ إذن الموقع ممنوح لكن خدمة الصوت في النظام أو Chrome رفضت التشغيل — اضغط «🎤 اختبار المايك المستقل» لتحديد السبب بدقة، أو استخدم التسميع الصامت.';
+      }
+      return '⚠️ تم رفض إذن الميكروفون — فعّل إذن المايك من إعدادات الموقع أو استخدم التسميع الصامت.';
+    }
+
+    async function runStandaloneMicTest() {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        standaloneMicTestResult = 'unsupported';
+        standaloneMicMsg = '⚠️ واجهة getUserMedia غير مدعومة في هذا المتصفح.';
+        renderRecitationUI();
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        stream.getTracks().forEach(t => t.stop());
+        lastPermState = 'granted';
+        standaloneMicTestResult = 'passed';
+        standaloneMicMsg = '✅ الميكروفون سليم على مستوى Chrome، والمشكلة في خدمة التعرف على الكلام من Google بجهازك: (1) افتح تطبيق Google ← الأذونات ← الميكروفون ← سماح، (2) تأكد من تفعيل Speech Services by Google، (3) جرّب الإملاء الصوتي من لوحة المفاتيح للتأكد.';
+      } catch (err) {
+        const eName = err?.name || 'error';
+        standaloneMicTestResult = eName;
+        if (eName === 'NotAllowedError') {
+          standaloneMicMsg = '❌ إذن Chrome على مستوى النظام مرفوض: افتح إعدادات الهاتف ← التطبيقات ← Chrome ← الأذونات ← الميكروفون ← سماح.';
+        } else if (eName === 'NotFoundError') {
+          standaloneMicMsg = '❌ لم يتم العثور على ميكروفون متصل بهذا الجهاز.';
+        } else if (eName === 'NotReadableError') {
+          standaloneMicMsg = '❌ الميكروفون مشغول بتطبيق آخر (مثل مكالمة أو مسجل صوت) — أغلقه وأعد المحاولة.';
+        } else {
+          standaloneMicMsg = `❌ تعذر فتح المايك (${eName}).`;
+        }
+      }
+      try {
+        const devs = await navigator.mediaDevices.enumerateDevices();
+        cachedAudioInputCount = devs.filter(d => d.kind === 'audioinput').length;
+      } catch (_) {}
+      renderRecitationUI();
+    }
 
     function getMicDiagnostics() {
       let isIframe = false;
@@ -1323,13 +1481,21 @@
       } catch (_) {}
       return {
         userAgent: navigator.userAgent,
+        uaData: cachedUaData,
         isIframe,
         policyAllowsMic: policyAllowed,
         isSecureContext: Boolean(window.isSecureContext),
         permState: lastPermState,
+        standaloneMicTest: standaloneMicTestResult,
+        audioInputCount: cachedAudioInputCount,
+        userActivationIsActive: navigator.userActivation ? Boolean(navigator.userActivation.isActive) : null,
+        hasFocus: typeof document.hasFocus === 'function' ? document.hasFocus() : null,
+        visibilityState: document.visibilityState,
+        onLine: navigator.onLine,
         speechRecognitionSupported: Boolean(window.SpeechRecognition || window.webkitSpeechRecognition),
         lastErrorCode: lastMicErrCode || 'none',
         lang: activeMicLang,
+        timeline: micEventLog,
         timestamp: new Date().toISOString()
       };
     }
@@ -1497,8 +1663,13 @@
         clearTimeout(recRestartTimer);
         recRestartTimer = null;
       }
+      // Abort any previous SpeechRecognition instance before starting a new one
+      if (speechRec) {
+        try { speechRec.onend = null; speechRec.onresult = null; speechRec.onerror = null; } catch (_) {}
+        try { speechRec.abort(); } catch (_) {}
+        speechRec = null;
+      }
 
-      // Refresh permission state passively without awaiting before speechRec.start() (preserves Android Chrome user gesture)
       try {
         navigator.permissions?.query?.({ name: 'microphone' }).then(p => { lastPermState = p.state; }).catch(() => {});
       } catch (_) {}
@@ -1516,81 +1687,84 @@
       lastMicErrCode = '';
       emptyRestartCount = 0;
       activeMicLang = 'ar-SA';
-      updateMicBtnUI();
-      renderStageOnly();
+      micSessionStartMs = performance.now();
+      micEventLog = [];
 
-      const launch = () => {
-        if (manualStop || !isListening) return;
-        let gotResultThisSession = false;
-        speechRec = new SR();
-        speechRec.lang = activeMicLang;
-        speechRec.continuous = false; // Safe on Android Chrome (avoids duplicate cumulative results)
-        speechRec.interimResults = true;
+      // Create and start SpeechRecognition synchronously inside the click handler (before any DOM/async work)
+      const rec = new SR();
+      speechRec = rec;
+      rec.lang = activeMicLang;
+      rec.continuous = false;
+      rec.interimResults = true;
 
-        speechRec.onresult = ev => {
-          gotResultThisSession = true;
-          emptyRestartCount = 0;
-          micErrorMsg = '';
-          let chunk = '';
-          for (let i = ev.resultIndex; i < ev.results.length; i++) {
-            chunk += ' ' + ev.results[i][0].transcript;
+      rec.onstart = () => pushMicEvent('start');
+      rec.onaudiostart = () => pushMicEvent('audiostart');
+      rec.onsoundstart = () => pushMicEvent('soundstart');
+      rec.onspeechstart = () => pushMicEvent('speechstart');
+      rec.onspeechend = () => pushMicEvent('speechend');
+      rec.onaudioend = () => pushMicEvent('audioend');
+
+      rec.onresult = ev => {
+        emptyRestartCount = 0;
+        micErrorMsg = '';
+        let chunk = '';
+        for (let i = ev.resultIndex; i < ev.results.length; i++) {
+          chunk += ' ' + ev.results[i][0].transcript;
+        }
+        const combinedHeard = (accumulatedTranscript + ' ' + chunk).trim();
+        lastHeardText = combinedHeard;
+        for (let i = ev.resultIndex; i < ev.results.length; i++) {
+          if (ev.results[i].isFinal) {
+            accumulatedTranscript = (accumulatedTranscript + ' ' + ev.results[i][0].transcript).trim();
           }
-          const combinedHeard = (accumulatedTranscript + ' ' + chunk).trim();
-          lastHeardText = combinedHeard;
-          for (let i = ev.resultIndex; i < ev.results.length; i++) {
-            if (ev.results[i].isFinal) {
-              accumulatedTranscript = (accumulatedTranscript + ' ' + ev.results[i][0].transcript).trim();
-            }
-          }
-          if (recEngine.alignSpokenToTarget) {
-            lastAlignResult = recEngine.alignSpokenToTarget(targetWords, lastHeardText);
-            matchedCount = lastAlignResult.confirmedCount;
-          } else {
-            const res = recEngine.evaluateSpokenTranscript(targetWords, lastHeardText, matchedCount);
-            matchedCount = res.matchedCount;
-          }
-          renderStageOnly();
+        }
+        if (recEngine.alignSpokenToTarget) {
+          lastAlignResult = recEngine.alignSpokenToTarget(targetWords, lastHeardText);
+          matchedCount = lastAlignResult.confirmedCount;
+        } else {
+          const res = recEngine.evaluateSpokenTranscript(targetWords, lastHeardText, matchedCount);
+          matchedCount = res.matchedCount;
+        }
+        renderStageOnly();
+      };
+
+      rec.onerror = ev => {
+        const code = ev?.error || '';
+        lastMicErrCode = code;
+        pushMicEvent('error', code);
+        const errMap = {
+          'no-speech': '⚠️ لم يُسمع صوت واضح — اضغط «أكمل القراءة» واقترب من المايك.',
+          'aborted': '⏹️ تم إيقاف الاستماع.',
+          'audio-capture': '⚠️ المايك مشغول أو غير متصل — تحقق من عدم وجود مكالمة جارية.',
+          'network': '⚠️ يلزم اتصال إنترنت مستقر (وبدون VPN معطّل) لخدمة التعرف الصوتي.',
+          'not-allowed': getSmartNotAllowedMessage(),
+          'service-not-allowed': '⚠️ خدمة التعرف الصوتي في Google/Android مرفوضة أو معطّلة على هذا الجهاز — استخدم التسميع الصامت بدقة 100%.',
+          'language-not-supported': '⚠️ اللغة العربية للتعرف الصوتي غير مدعومة على هذا الجهاز — استخدم التسميع الصامت.'
         };
-
-        speechRec.onerror = ev => {
-          const code = ev?.error || '';
-          lastMicErrCode = code;
-          if (code === 'language-not-supported' && activeMicLang === 'ar-SA') {
-            activeMicLang = 'ar-EG';
-            return;
-          }
-          const errMap = {
-            'no-speech': '⚠️ لم يُسمع صوت واضح — اضغط «أكمل القراءة» واقترب من المايك.',
-            'aborted': '⏹️ تم إيقاف الاستماع.',
-            'audio-capture': '⚠️ المايك مشغول أو غير متصل — تحقق من عدم وجود مكالمة جارية.',
-            'network': '⚠️ يلزم اتصال إنترنت مستقر (وبدون VPN معطّل) لخدمة التعرف الصوتي.',
-            'not-allowed': '⚠️ تم رفض إذن المايك من المتصفح أو سياسة الصفحة — فعّل الإذن أو افتح الصفحة مستقلة.',
-            'service-not-allowed': '⚠️ خدمة التعرف الصوتي في Google/Android مرفوضة أو معطّلة على هذا الجهاز — استخدم التسميع الصامت بدقة 100%.',
-            'language-not-supported': '⚠️ اللغة العربية للتعرف الصوتي غير مدعومة على هذا الجهاز — استخدم التسميع الصامت.'
-          };
-          micErrorMsg = errMap[code] || `⚠️ خطأ غير متوقع في المايك (${code}).`;
-          if (code !== 'no-speech') {
-            stopMic();
-          }
-        };
-
-        speechRec.onend = () => {
-          // On Android Chrome, SpeechRecognition.start() without a fresh user tap triggers 'not-allowed'.
-          // Stop cleanly after each utterance while preserving matched words so user taps "🎙️ أكمل القراءة".
-          isListening = false;
-          updateMicBtnUI();
-          renderStageOnly();
-        };
-
-        try {
-          speechRec.start();
-        } catch (err) {
-          lastMicErrCode = err?.name || 'start-error';
-          micErrorMsg = '⚠️ تعذر تشغيل المايك حالياً (ربما قيد التشغيل بالفعل).';
+        micErrorMsg = errMap[code] || `⚠️ خطأ غير متوقع في المايك (${code}).`;
+        if (code !== 'no-speech') {
           stopMic();
         }
       };
-      launch();
+
+      rec.onend = () => {
+        pushMicEvent('end');
+        isListening = false;
+        updateMicBtnUI();
+        renderStageOnly();
+      };
+
+      try {
+        pushMicEvent('call_start');
+        rec.start();
+        updateMicBtnUI();
+        renderStageOnly();
+      } catch (err) {
+        lastMicErrCode = err?.name || 'start-error';
+        pushMicEvent('start_catch', lastMicErrCode);
+        micErrorMsg = '⚠️ تعذر تشغيل المايك حالياً (ربما قيد التشغيل بالفعل).';
+        stopMic();
+      }
     }
 
     function renderRecitationUI() {
@@ -1656,9 +1830,12 @@
               <div class="text-terracotta font-bold">⚠️ متصفحك الحالي لا يدعم التعرف الصوتي؛ نوصي باستخدام Google Chrome على أندرويد أو التسميع الصامت.</div>
             ` : ''}
             <div class="flex flex-wrap items-center gap-2 pt-0.5">
+              <button id="b2-test-mic-standalone" type="button" class="px-2.5 py-1 rounded-lg bg-emeraldDeep text-alabaster text-[11px] font-bold">🎤 اختبار المايك المستقل</button>
               <button id="b2-copy-mic-diag" type="button" class="px-2.5 py-1 rounded-lg bg-alabaster border border-sandstone text-[11px] font-bold text-ink">📋 نسخ تقرير تشخيص المايك</button>
               <span id="b2-mic-diag-msg" class="text-[11px] text-emeraldDeep font-bold"></span>
             </div>
+            ${standaloneMicMsg ? `<div id="b2-standalone-mic-status" class="p-2 rounded-lg bg-parchment border border-sandstone text-[11px] font-bold text-ink">${escapeHtml(standaloneMicMsg)}</div>` : ''}
+            <div class="text-[10px] text-stoneMuted">ℹ️ إذا أظهر الاختبار أن المايك سليم على Chrome ولكن التسميع لا يعمل، فالعائق من خدمة التعرف الصوتي في نظام Google بالجهاز (ولا يمكن إصلاحه من كود الموقع)؛ يمكنك الاعتماد على «التسميع الصامت» بدقة 100%.</div>
           </div>
         ` : ''}
 
@@ -1681,6 +1858,23 @@
       `;
 
       renderStageOnly();
+
+      document.getElementById('b2-test-mic-standalone')?.addEventListener('click', () => {
+        runStandaloneMicTest();
+      });
+      document.getElementById('b2-rec-open-top')?.addEventListener('click', () => {
+        window.open(location.href, '_blank', 'noopener');
+      });
+      document.getElementById('b2-copy-mic-diag')?.addEventListener('click', async () => {
+        const txt = JSON.stringify(getMicDiagnostics(), null, 2);
+        try {
+          await navigator.clipboard.writeText(txt);
+          const m = document.getElementById('b2-mic-diag-msg');
+          if (m) m.textContent = '✓ تم نسخ التقرير';
+        } catch (_) {
+          prompt('انسخ تقرير التشخيص:', txt);
+        }
+      });
 
       document.getElementById('b2-rec-scope').onchange = async e => {
         recScope = e.target.value;
