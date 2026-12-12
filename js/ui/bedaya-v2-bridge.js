@@ -1250,13 +1250,31 @@
       renderRecitationUI();
     }
 
-    function startMicListening() {
-      if (!currentChallenge) { loadNewChallenge(); return; }
+    async function startMicListening() {
+      if (!currentChallenge) { await loadNewChallenge(); }
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SR) return;
+      if (!SR) {
+        micErrorMsg = '⚠️ هذا المتصفح لا يدعم التعرف على الصوت؛ استخدم Google Chrome أو التسميع الصامت.';
+        renderStageOnly();
+        return;
+      }
       if (recRestartTimer) {
         clearTimeout(recRestartTimer);
         recRestartTimer = null;
+      }
+      let hwMicOk = false;
+      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          hwMicOk = true;
+          stream.getTracks().forEach(t => t.stop());
+        } catch (permErr) {
+          micErrorMsg = '⚠️ الميكروفون مقفول من إعدادات الموبايل: افتح الإعدادات ← التطبيقات ← Chrome / Chrome Beta ← الأذونات ← فعّل الميكروفون.';
+          isListening = false;
+          updateMicBtnUI();
+          renderStageOnly();
+          return;
+        }
       }
       manualStop = false;
       isListening = true;
@@ -1289,9 +1307,12 @@
         };
         speechRec.onerror = ev => {
           const code = ev?.error || '';
+          const notAllowedMsg = hwMicOk
+            ? '⚠️ المايك مفتوح للموقع لكن خدمة الصوت في أندرويد/جوجل مرفوضة: افتح إعدادات الموبايل ← التطبيقات ← تطبيق Google ← الأذونات ← فعّل الميكروفون (أو استخدم التسميع الصامت بدقة 100%).'
+            : '⚠️ يرجى السماح بصلاحية الميكروفون من إعدادات الموبايل للمتصفح (الإعدادات ← التطبيقات ← Chrome Beta ← الأذونات).';
           const fatalMap = {
-            'not-allowed': '⚠️ يرجى السماح بصلاحية الميكروفون من إعدادات المتصفح.',
-            'service-not-allowed': '⚠️ خدمة التعرف على الصوت غير مسموحة في هذا المتصفح.',
+            'not-allowed': notAllowedMsg,
+            'service-not-allowed': notAllowedMsg,
             'audio-capture': '⚠️ المايك مشغول (مثل مكالمة جارية) أو غير متاح حالياً.',
             'network': '⚠️ يلزم اتصال إنترنت لتشغيل المايك في هذا المتصفح.'
           };
