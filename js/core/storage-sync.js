@@ -399,7 +399,7 @@
           this.emit();
           return { ok: true, merged };
         } catch (err) {
-          this.syncStatus = this.isOnlineFn() ? 'error' : 'offline';
+          this.syncStatus = !this.isOnlineFn() ? 'offline' : (this.session?.user?.email ? 'error' : 'local_only');
           this.emit();
           return { ok: false, error: err.message };
         } finally {

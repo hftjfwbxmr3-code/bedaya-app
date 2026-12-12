@@ -776,7 +776,7 @@
         </div>
         ${recMode === 'silent' && silentQuiz ? `
           <div class="pt-3 border-t border-sandstone space-y-2">
-            <div class="text-xs font-bold text-emeraldDeep">✍️ أكمل نهاية الآية:</div>
+            <div class="text-xs font-bold text-emeraldDeep">✍️ أكمل الكلمة التالية:</div>
             <div id="b2-silent-prompt" class="font-sacred text-base text-ink">${escapeHtml(silentQuiz.promptText)}</div>
             <div class="grid grid-cols-2 gap-2">
               ${silentQuiz.options.map(opt => `
@@ -799,31 +799,23 @@
                 const base = silentQuiz.promptText.replace('......', '');
                 promptEl.innerHTML = `${escapeHtml(base)} <span class="px-1.5 py-0.5 rounded bg-emeraldDeep/15 text-emeraldDeep font-bold">${escapeHtml(silentQuiz.correctWord)}</span>`;
               }
-              const cumulativeWords = currentChallenge.ayahs
-                .slice(0, silentAyahIdx + 1)
-                .reduce((acc, a) => acc + recEngine.tokenizeWords(a.text || '').length, 0);
-              if (revealedSilentCount < cumulativeWords) {
-                revealedSilentCount = cumulativeWords;
-                const wordsBox = document.getElementById('b2-rec-words');
-                if (wordsBox) {
-                  wordsBox.innerHTML = targetWords.map((w, idx) => {
-                    const shown = idx < revealedSilentCount;
-                    return `<span class="px-1.5 py-0.5 rounded ${shown ? 'bg-emeraldDeep/15 text-emeraldDeep font-bold' : 'bg-sandstone/40 text-transparent select-none'}">${escapeHtml(w.raw)}</span>`;
-                  }).join('');
-                }
+              revealedSilentCount = Math.min(targetWords.length, revealedSilentCount + 1);
+              const wordsBox = document.getElementById('b2-rec-words');
+              if (wordsBox) {
+                wordsBox.innerHTML = targetWords.map((w, idx) => {
+                  const shown = idx < revealedSilentCount;
+                  return `<span class="px-1.5 py-0.5 rounded ${shown ? 'bg-emeraldDeep/15 text-emeraldDeep font-bold' : 'bg-sandstone/40 text-transparent select-none'}">${escapeHtml(w.raw)}</span>`;
+                }).join('');
               }
-              if (silentAyahIdx + 1 < currentChallenge.ayahs.length) {
-                if (msg) msg.textContent = '✅ أحسنت! جاري الانتقال للآية التالية...';
+              if (revealedSilentCount < targetWords.length) {
+                if (msg) msg.textContent = `✅ أحسنت! (${revealedSilentCount}/${targetWords.length})`;
                 setTimeout(() => {
-                  silentAyahIdx += 1;
-                  const nextAyah = currentChallenge?.ayahs?.[silentAyahIdx];
-                  silentQuiz = nextAyah ? recEngine.buildSilentQuizQuestion(nextAyah, quranData) : null;
-                  if (!silentQuiz) { loadNewChallenge(); return; }
+                  silentQuiz = recEngine.buildWordStepQuiz(targetWords, revealedSilentCount, quranData);
                   renderStageOnly();
-                }, 850);
+                }, 320);
               } else {
-                if (msg) msg.textContent = '🎉 أحسنت! أتممت المقطع بنجاح — جاري تجهيز تحدٍ جديد...';
-                setTimeout(() => { loadNewChallenge(); }, 1000);
+                if (msg) msg.textContent = '🎉 أحسنت! أتممت المقطع كلمة بكلمة — جاري تجهيز تحدٍ جديد...';
+                setTimeout(() => { loadNewChallenge(); }, 950);
               }
             } else {
               btn.classList.add('bg-terracotta', 'text-alabaster');
@@ -847,7 +839,7 @@
       matchedCount = 0;
       revealedSilentCount = 0;
       silentAyahIdx = 0;
-      silentQuiz = recEngine.buildSilentQuizQuestion(currentChallenge.ayahs[0], quranData);
+      silentQuiz = recEngine.buildWordStepQuiz(targetWords, 0, quranData);
       renderRecitationUI();
     }
 

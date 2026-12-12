@@ -73,7 +73,8 @@
       return text;
     };
 
-    return {
+  
+  return {
       surahNumber: surah.number,
       surahName: surah.name,
       startIndex,
@@ -172,11 +173,68 @@
     };
   }
 
+  /**
+   * Builds a 4-option word-by-word quiz for index wordIdx in targetWords.
+   */
+  function buildWordStepQuiz(targetWords, wordIdx, allSurahs) {
+    const words = Array.isArray(targetWords) ? targetWords : [];
+    if (wordIdx < 0 || wordIdx >= words.length) return null;
+
+    const correctWord = words[wordIdx].raw;
+    const correctNorm = words[wordIdx].norm;
+    const promptWords = words.slice(Math.max(0, wordIdx - 5), wordIdx).map(w => w.raw);
+    const promptText = promptWords.length ? `${promptWords.join(' ')} ......` : '......';
+
+    const distractors = [];
+    const seen = new Set([correctNorm]);
+    const pool = Array.isArray(allSurahs) ? allSurahs : [];
+
+    for (let tries = 0; tries < 100 && distractors.length < 3; tries++) {
+      const s = pool[Math.floor(Math.random() * pool.length)];
+      const a = s?.ayahs?.[Math.floor(Math.random() * (s.ayahs?.length || 1))];
+      if (!a?.text) continue;
+      const candWords = String(a.text).trim().split(/\s+/).filter(Boolean);
+      const cand = candWords[Math.floor(Math.random() * candWords.length)];
+      if (!cand) continue;
+      const norm = normalizeArabicQuran(cand);
+      if (norm && norm.length >= 2 && !seen.has(norm)) {
+        seen.add(norm);
+        distractors.push(cand);
+      }
+    }
+
+    const fallback = ['اللَّهِ', 'الْحَكِيمُ', 'عَلِيمٌ', 'رَحِيمٌ', 'الْأَرْضِ', 'السَّمَاوَاتِ'];
+    for (const fb of fallback) {
+      if (distractors.length >= 3) break;
+      const n = normalizeArabicQuran(fb);
+      if (!seen.has(n)) {
+        seen.add(n);
+        distractors.push(fb);
+      }
+    }
+
+    const options = [correctWord, ...distractors.slice(0, 3)];
+    for (let i = options.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [options[i], options[j]] = [options[j], options[i]];
+    }
+
+    return {
+      wordIdx,
+      totalWords: words.length,
+      promptText,
+      correctWord,
+      options
+    };
+  }
+
+
   return {
     normalizeArabicQuran,
     tokenizeWords,
     pickRandomChallenge,
     evaluateSpokenTranscript,
-    buildSilentQuizQuestion
+    buildSilentQuizQuestion,
+    buildWordStepQuiz
   };
 }));
