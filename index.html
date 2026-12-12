@@ -559,6 +559,14 @@
           <p class="text-xs text-stoneMuted">المخ مبيسبش فراغ؛ عشان تسيب عادة وحشة لازم تحط مكانها فعل بديل تعمله في نفس اللحظة.</p>
         </div>
 
+        <div class="flex flex-wrap items-center gap-1.5 text-xs">
+          <span class="font-bold text-stoneMuted">مشاكل شائعة (اضغط للاختيار السريع):</span>
+          <button type="button" data-quick-habit="السهر متأخر|بعد 12 بالليل على الموبايل|قفل الواي فاي وتجهيز النوم" class="px-2.5 py-1 rounded-full bg-parchment border border-sandstone hover:border-emeraldDeep font-semibold">🌙 السهر</button>
+          <button type="button" data-quick-habit="تضييع الوقت على السوشيال والموبايل|وقت الفراغ أو الملل|وضع الهاتف في غرفة تانية 20 دقيقة" class="px-2.5 py-1 rounded-full bg-parchment border border-sandstone hover:border-emeraldDeep font-semibold">📱 إدمان الموبايل</button>
+          <button type="button" data-quick-habit="التسويف وتأجيل المهام|قبل بدء المذاكرة أو الشغل|البدء بدقيقتين فقط بدون تفكير" class="px-2.5 py-1 rounded-full bg-parchment border border-sandstone hover:border-emeraldDeep font-semibold">⏳ التسويف</button>
+          <button type="button" data-quick-habit="العصبية والغضب السريع|عند الضغط أو الخلاف|الاستعاذة والسكوت وتغيير المكان فوراً" class="px-2.5 py-1 rounded-full bg-parchment border border-sandstone hover:border-emeraldDeep font-semibold">😤 العصبية</button>
+          <button type="button" data-quick-habit="إطلاق البصر أو العادة في الخلوة|لما أكون لوحدي بالليل|ترك الموبايل بره الأوضة والوضوء فوراً" class="px-2.5 py-1 rounded-full bg-parchment border border-sandstone hover:border-emeraldDeep font-semibold">🛡️ الخلوة وغض البصر</button>
+        </div>
         <form id="habitForm" class="grid grid-cols-1 md:grid-cols-4 gap-3 bg-parchment p-4 rounded-xl border border-sandstone">
           <input id="habitNameInput" type="text" required placeholder="العادة اللي عايز تسيبها (مثلاً: السهر)" class="px-3 py-2 rounded-lg bg-alabaster border border-sandstone text-sm focus:outline-none focus:ring-2 focus:ring-emeraldMid" />
           <input id="habitTriggerInput" type="text" required placeholder="إمتى بتضعف؟ (مثلاً: بالليل لوحدي)" class="px-3 py-2 rounded-lg bg-alabaster border border-sandstone text-sm focus:outline-none focus:ring-2 focus:ring-emeraldMid" />
@@ -2581,8 +2589,11 @@
         `).join('');
 
         document.getElementById('weakestPrayerBox').innerHTML = ov.weakest
-          ? `<div class="font-bold text-terracotta text-base">صلاة ${ov.weakest.name} (نسبة الالتزام: ${ov.weakest.pct}%)</div>
-             <p class="text-ink leading-relaxed">دي أكتر صلاة واقعة منك دلوقتي. ركّز الأسبوع ده على إنك متسيبش صلاة <strong>${ov.weakest.name}</strong> بالذات، واضبط منبه قبلها بـ 10 دقايق.</p>`
+          ? (ov.weakest.pct >= 100
+              ? `<div class="font-bold text-emeraldDeep text-base">🏆 ما شاء الله! التزامك 100% في كل الصلوات المسجلة</div>
+                 <p class="text-ink leading-relaxed">مفيش أي صلاة واقعة منك دلوقتي. استمر على الثبات ده وسجّل باقي صلوات اليوم أول بأول.</p>`
+              : `<div class="font-bold text-terracotta text-base">صلاة ${ov.weakest.name} (نسبة الالتزام: ${ov.weakest.pct}%)</div>
+                 <p class="text-ink leading-relaxed">دي أكتر صلاة واقعة منك دلوقتي. ركّز الأسبوع ده على إنك متسيبش صلاة <strong>${ov.weakest.name}</strong> بالذات، واضبط منبه قبلها بـ 10 دقايق.</p>`)
           : '<p class="text-stoneMuted">ابدأ سجل صلواتك ليوم واحد على الأقل عشان النظام يكتشفلك أضعف صلاة محتاجة تركيز.</p>';
 
         document.getElementById('bottleneckBox').innerHTML = ov.topReason
@@ -2674,8 +2685,22 @@
           tips.push(`<div class="p-3 rounded-xl bg-emeraldSoft border border-emeraldMid/30"><strong>🕌 ميزة كبيرة:</strong> وجود مسجد أو مصلى قريب نعمة؛ اربط صلاة الظهر أو العصر ببريك الأكل أو ${p.role === 'college' ? 'بين المحاضرات' : 'في وقت استراحة الشغل'} عشان تبقى عادة ثابتة.</div>`);
         }
 
-        if (p.notes && p.notes.includes('سهر')) {
-          tips.push(`<div class="p-3 rounded-xl bg-parchment border border-terracotta/30"><strong>🌙 ملاحظة عن السهر:</strong> إنت كاتب إن السهر بيعطلك؛ لو نمت بدري ساعة واحدة بس، الفجر هيبقى أسهل عليك 10 مرات وتركيزك في ${p.role === 'college' ? 'الكلية' : 'الشغل'} هيتضاعف.</div>`);
+        const notesTxt = (p.notes || '').trim();
+        if (notesTxt) {
+          if (/سهر|متأخر|نوم|فجر|أرق/.test(notesTxt)) {
+            tips.push(`<div class="p-3 rounded-xl bg-parchment border border-terracotta/30"><strong>🌙 حل مشكلة السهر والنوم:</strong> انقل شاحن الموبايل بعيد عن السرير قبل النوم بـ 45 دقيقة، وثبّت معاد نوم أبدر 30 دقيقة بس الأسبوع ده؛ الفجر والتركيز في ${p.role === 'college' ? 'الكلية' : 'الشغل'} هيتغيروا جذرياً.</div>`);
+          }
+          if (/موبايل|تليفون|سوشيال|تيك توك|فيس|انستا|ريلز|يوتيوب|نت/.test(notesTxt)) {
+            tips.push(`<div class="p-3 rounded-xl bg-parchment border border-goldAntique/40"><strong>📱 حل تشتت الموبايل:</strong> شغّل وضع التركيز (Do Not Disturb) أثناء الشغل/المذاكرة، وحوّل شاشة الموبايل لأبيض وأسود بعد الساعة 11 بالليل عشان يبطل يشدّك.</div>`);
+          }
+          if (/تسويف|كسل|تأجيل|مش قادر|بأجل|مذاكرة|امتحان/.test(notesTxt)) {
+            tips.push(`<div class="p-3 rounded-xl bg-parchment border border-emeraldMid/40"><strong>⏳ حل التسويف والكسل:</strong> طبّق «قاعدة الدقيقتين»: متفكرش في المهمة كلها، التزم بـ 5 دقايق بس تبدأ بيهم، ومجرد ما تبدأ المقاومة النفسية بتتكسر.</div>`);
+          }
+          if (/تعب|إرهاق|ضغط|عصبية|زعل|ملل|خنقة/.test(notesTxt)) {
+            tips.push(`<div class="p-3 rounded-xl bg-parchment border border-sandstone"><strong>🌿 حل الإرهاق والضغط:</strong> متضغطش نفسك بمهام متواصلة؛ خد راحة 10 دقايق كل ساعة، واربط كل صلاة بفاصل استرخاء وذكر يجدد طاقتك.</div>`);
+          }
+        } else {
+          tips.push(`<div class="p-3 rounded-xl bg-parchment border border-sandstone text-xs text-stoneMuted">✍️ اكتب في خانة الملاحظات على اليمين إيه أكتر حاجة بتعطلك في يومك (سهر، موبايل، تسويف، تعب...) وهتظهرلك هنا خطة حل مخصصة ليها.</div>`);
         }
 
         document.getElementById('lifestyleAdviceBox').innerHTML = tips.join('');
@@ -2692,12 +2717,76 @@
         }).join('');
       }
 
+      function diagnoseHabitSolution(h, status, cleanDays) {
+        const combined = `${h.name} ${h.trigger} ${h.replacement}`;
+        let category = 'خطة ذكية لكسر العادة';
+        let step1 = `امنع سبب الضعف («${h.trigger}») قبل ما يبدأ بـ 15 دقيقة؛ غيّر مكانك أو اقفل الباب الموصّل ليه.`;
+        let step2 = `في لحظة الاندفاع: عدّ لـ 10 ببطء، خُد نفس عميق، ونفّذ البديل الفوري («${h.replacement}») فوراً بدون تفاوض مع نفسك.`;
+
+        if (/سهر|نوم|فجر|ليل|أرق/.test(combined)) {
+          category = '🌙 خطة علاج السهر';
+          step1 = 'اضبط منبهين: واحد قبل النوم بـ 30 دقيقة لوضع الموبايل بره السرير، ومنبه للفجر بعيد عن إيدك.';
+          step2 = `أول ما ييجي وقت الضعف («${h.trigger}»)، اطفي الإضاءة القوية، اتوضأ، واعمل «${h.replacement}» عشان جسمك يدخل في وضع النوم.`;
+        } else if (/موبايل|تليفون|سوشيال|نت|تيك توك|فيس|انستا|يوتيوب|ألعاب|جيمز/.test(combined)) {
+          category = '📱 خطة كسر إدمان الشاشات';
+          step1 = 'امسح اختصار التطبيق من الشاشة الرئيسية وحط حد يومي للتطبيق أو اقفل الواي فاي في وقت الضعف.';
+          step2 = `لما تلاقي إيدك بتروح للموبايل («${h.trigger}»)، سيب الجهاز في غرفة تانية 20 دقيقة واعمل «${h.replacement}».`;
+        } else if (/تسويف|كسل|تأجيل|مذاكرة|شغل/.test(combined)) {
+          category = '⏳ خطة علاج التسويف';
+          step1 = 'قسّم المهمة الكبيرة لخطوة واحدة صغيرة تاخد 5 دقايق بس، وابعد الموبايل عن مكتبك.';
+          step2 = `عند الكسل («${h.trigger}»)، التزم بقاعدة الدقيقتين + «${h.replacement}» — مجرد ما تبدأ هتكمّل لوحدك.`;
+        } else if (/عصبية|غضب|زعيق|انفعال/.test(combined)) {
+          category = '😤 خطة ضبط الغضب (الهدي النبوي)';
+          step1 = 'وقت الضغط («' + h.trigger + '»)، استعذ بالله من الشيطان واسكت 10 ثواني قبل أي رد فعل.';
+          step2 = `غيّر وضعك فوراً (اقعد لو واقف، أو اتوضأ بمية باردة) وطبق «${h.replacement}».`;
+        } else if (/خلوة|بصر|سرية|إباحية|معصية/.test(combined)) {
+          category = '🛡️ خطة التحصين في الخلوة';
+          step1 = 'القاعدة الذهبية: لا تدخل الخلوة بالليل والموبايل في إيدك — اشحن الموبايل بره أوضة النوم.';
+          step2 = `أول ما يجي وقت الخلوة («${h.trigger}»)، افتح باب الأوضة أو اخرج لأهلك فوراً، واتوضأ وصلّ ركعتين أو اعمل «${h.replacement}».`;
+        } else if (/تدخين|سجاير|قهوة|شاي|كافيين|أكل|حلويات/.test(combined)) {
+          category = '🌿 خطة كسر الرغبة الفورية';
+          step1 = 'امنع وجود الحاجة قدامك في متناول إيدك وقت الضعف، وجهّز بديل صحي جاهز (مية، مسواك، فاكهة).';
+          step2 = `الرغبة القوية بتستمر 5 دقايق بس؛ اشغل إيدك ونفسك بـ «${h.replacement}» لحد ما الموجة تعدّي.`;
+        }
+
+        const stageGoal = cleanDays === 0
+          ? 'هدف اليوم: تعدّي أول 24 ساعة بإنك تقطع السبب قبل ما يحصل.'
+          : cleanDays < 7
+            ? `ما شاء الله (${cleanDays} أيام)! إنت في مرحلة كسر التعود — كمّل لـ 7 أيام متصلة.`
+            : `ثبات ممتاز (${cleanDays} يوم نقاء)! حافظ على الحاجز ومترجعش للسبب القديم ولو مرة.`;
+
+        let feedbackHtml = '';
+        if (status === 'relapsed') {
+          feedbackHtml = `
+            <div class="p-2.5 rounded-lg bg-terracotta/10 border border-terracotta/30 text-xs text-ink space-y-1">
+              <div class="font-bold text-terracotta">🛟 خطة التعافي السريعة بعد الانتكاسة:</div>
+              <div>لا تيأس! توضأ وصلّ ركعتين استغفار دلوقتي، وحدد إيه اللي فتح الباب المرة دي، وامسحه أو اقفله حالاً وابدأ عدّ جديد من النهارده.</div>
+            </div>`;
+        } else if (status === 'clean') {
+          feedbackHtml = `
+            <div class="p-2.5 rounded-lg bg-emeraldSoft border border-emeraldMid/40 text-xs text-emeraldDeep font-semibold">
+              🎉 عاش! يوم نضيف محسوبلك في ميزانك — ${stageGoal}
+            </div>`;
+        }
+
+        return `
+          <div class="mt-2 pt-2.5 border-t border-sandstone/70 space-y-2 text-xs">
+            <div class="font-bold text-emeraldDeep">${category} <span class="font-normal text-stoneMuted">(${stageGoal})</span></div>
+            <ul class="space-y-1 text-ink list-disc pr-4">
+              <li><strong>1. قطع المحفّز:</strong> ${escapeHtml(step1)}</li>
+              <li><strong>2. لحظة الضعف:</strong> ${escapeHtml(step2)}</li>
+            </ul>
+            ${feedbackHtml}
+          </div>
+        `;
+      }
+
       function renderHabits() {
         const state = StateStore.getState();
         const dayRec = StateStore.getDayRecord(state.selectedDateKey);
         const container = document.getElementById('habitsListContainer');
         if (state.habits.length === 0) {
-          container.innerHTML = '<p class="text-sm text-stoneMuted">مفيش عادات مضافة لسه. ضيف أول عادة عايز تتخلص منها فوق.</p>';
+          container.innerHTML = '<p class="text-sm text-stoneMuted">مفيش عادات مضافة لسه. اكتب مشكلتك أو اختار من الأزرار فوق وهتطلعلك خطة حل عملية فوراً.</p>';
           return;
         }
 
@@ -2705,19 +2794,22 @@
           const status = dayRec.habitLogs[h.id] || 'none';
           const cleanDays = AnalyticsEngine.countHabitCleanStreak(h.id, state);
           return `
-            <div class="p-4 rounded-xl bg-parchment border border-sandstone flex flex-col md:flex-row md:items-center justify-between gap-3">
-              <div class="space-y-1">
-                <div class="flex items-center gap-2">
-                  <span class="font-bold text-emeraldDeep">${escapeHtml(h.name)}</span>
-                  <span class="text-xs px-2 py-0.5 rounded-full bg-emeraldSoft text-emeraldDeep font-bold">${cleanDays} يوم نقاء</span>
+            <div class="p-4 rounded-xl bg-parchment border border-sandstone space-y-2">
+              <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div class="space-y-1">
+                  <div class="flex items-center gap-2">
+                    <span class="font-bold text-emeraldDeep">${escapeHtml(h.name)}</span>
+                    <span class="text-xs px-2 py-0.5 rounded-full bg-emeraldSoft text-emeraldDeep font-bold">${cleanDays} يوم نقاء</span>
+                  </div>
+                  <div class="text-xs text-stoneMuted"><strong>وقت الضعف:</strong> ${escapeHtml(h.trigger)} • <strong>البديل الفوري:</strong> ${escapeHtml(h.replacement)}</div>
                 </div>
-                <div class="text-xs text-stoneMuted"><strong>وقت الضعف:</strong> ${escapeHtml(h.trigger)} • <strong>البديل الفوري:</strong> ${escapeHtml(h.replacement)}</div>
+                <div class="flex items-center gap-2 shrink-0">
+                  <button type="button" data-habit-id="${h.id}" data-habit-status="clean" class="px-3 py-1.5 rounded-lg text-xs font-bold border transition ${status === 'clean' ? 'bg-emeraldDeep text-alabaster border-emeraldDeep' : 'bg-alabaster text-ink border-sandstone'}">✓ يوم نظيف</button>
+                  <button type="button" data-habit-id="${h.id}" data-habit-status="relapsed" class="px-3 py-1.5 rounded-lg text-xs font-bold border transition ${status === 'relapsed' ? 'bg-terracotta text-alabaster border-terracotta' : 'bg-alabaster text-terracotta border-sandstone'}">انتكاسة</button>
+                  <button type="button" data-habit-delete="${h.id}" class="px-2 py-1.5 rounded-lg text-xs text-stoneMuted hover:text-terracotta" title="حذف">🗑️</button>
+                </div>
               </div>
-              <div class="flex items-center gap-2 shrink-0">
-                <button type="button" data-habit-id="${h.id}" data-habit-status="clean" class="px-3 py-1.5 rounded-lg text-xs font-bold border transition ${status === 'clean' ? 'bg-emeraldDeep text-alabaster border-emeraldDeep' : 'bg-alabaster text-ink border-sandstone'}">✓ يوم نظيف</button>
-                <button type="button" data-habit-id="${h.id}" data-habit-status="relapsed" class="px-3 py-1.5 rounded-lg text-xs font-bold border transition ${status === 'relapsed' ? 'bg-terracotta text-alabaster border-terracotta' : 'bg-alabaster text-terracotta border-sandstone'}">انتكاسة</button>
-                <button type="button" data-habit-delete="${h.id}" class="px-2 py-1.5 rounded-lg text-xs text-stoneMuted hover:text-terracotta" title="حذف">🗑️</button>
-              </div>
+              ${diagnoseHabitSolution(h, status, cleanDays)}
             </div>
           `;
         }).join('');
@@ -3179,6 +3271,15 @@
           renderLifestyle();
         });
 
+        document.querySelectorAll('[data-quick-habit]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const [name, trigger, replacement] = btn.dataset.quickHabit.split('|');
+            document.getElementById('habitNameInput').value = name || '';
+            document.getElementById('habitTriggerInput').value = trigger || '';
+            document.getElementById('habitReplacementInput').value = replacement || '';
+            document.getElementById('habitNameInput').focus();
+          });
+        });
         document.getElementById('habitForm').addEventListener('submit', e => {
           e.preventDefault();
           const name = document.getElementById('habitNameInput').value.trim();
@@ -3819,14 +3920,14 @@
   </script>
 
   <!-- Bedaya v2 Modular Architecture -->
-  <script src="./js/config.js?v=19"></script>
-  <script src="./js/core/merge-engine.js?v=19"></script>
-  <script src="./js/core/quran-validator.js?v=19"></script>
-  <script src="./js/core/wird-engine.js?v=19"></script>
-  <script src="./js/core/recitation-engine.js?v=19"></script>
-  <script src="./js/core/prayer-alerts.js?v=19"></script>
-  <script src="./js/core/storage-sync.js?v=19"></script>
-  <script src="./js/data/hisn-adhkar.js?v=19"></script>
-  <script src="./js/ui/bedaya-v2-bridge.js?v=19"></script>
+  <script src="./js/config.js?v=21"></script>
+  <script src="./js/core/merge-engine.js?v=21"></script>
+  <script src="./js/core/quran-validator.js?v=21"></script>
+  <script src="./js/core/wird-engine.js?v=21"></script>
+  <script src="./js/core/recitation-engine.js?v=21"></script>
+  <script src="./js/core/prayer-alerts.js?v=21"></script>
+  <script src="./js/core/storage-sync.js?v=21"></script>
+  <script src="./js/data/hisn-adhkar.js?v=21"></script>
+  <script src="./js/ui/bedaya-v2-bridge.js?v=21"></script>
 </body>
 </html>
