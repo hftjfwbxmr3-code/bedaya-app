@@ -905,10 +905,30 @@
       return await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyArr });
     }
 
+    function applyPushPrefsToUI(prefs) {
+      if (!prefs || typeof prefs !== 'object') return;
+      const setChk = (id, val) => { const el = document.getElementById(id); if (el && typeof val === 'boolean') el.checked = val; };
+      setChk('b2-pref-prayer', prefs.prayer_alerts);
+      setChk('b2-pref-morning', prefs.adhkar_morning);
+      setChk('b2-pref-evening', prefs.adhkar_evening);
+      setChk('b2-pref-wird', prefs.wird_reminder);
+      setChk('b2-pref-custom-on', prefs.custom_reminder_enabled);
+      const tEl = document.getElementById('b2-pref-custom-time');
+      if (tEl && prefs.custom_reminder_time) tEl.value = prefs.custom_reminder_time;
+      const txtEl = document.getElementById('b2-pref-custom-text');
+      if (txtEl && prefs.custom_reminder_text) txtEl.value = prefs.custom_reminder_text;
+    }
+
+    try {
+      const savedPrefs = localStorage.getItem('bedaya_push_prefs_v1');
+      if (savedPrefs) applyPushPrefsToUI(JSON.parse(savedPrefs));
+    } catch (_) {}
+
     async function fetchDbSubscriptionRows(sess) {
       if (!sess?.access_token || !sess?.user?.id || !CFG.SUPABASE_URL) return { rows: [], error: null };
       try {
-        const r = await fetch(`${CFG.SUPABASE_URL}/rest/v1/bedaya_push_subscriptions?user_id=eq.${encodeURIComponent(sess.user.id)}&select=endpoint,user_id,enabled`, {
+        const cols = 'endpoint,user_id,enabled,prayer_alerts,adhkar_morning,adhkar_evening,wird_reminder,custom_reminder_enabled,custom_reminder_time,custom_reminder_text';
+        const r = await fetch(`${CFG.SUPABASE_URL}/rest/v1/bedaya_push_subscriptions?user_id=eq.${encodeURIComponent(sess.user.id)}&select=${cols}`, {
           headers: {
             'apikey': CFG.SUPABASE_ANON_KEY,
             'Authorization': `Bearer ${sess.access_token}`
@@ -974,6 +994,7 @@
       if (!check.rows.length) {
         throw new Error('لم يُعثر على الصف بعد الحفظ (تأكد من سياسة RLS SELECT للمستخدم)');
       }
+      try { localStorage.setItem('bedaya_push_prefs_v1', JSON.stringify(prefs)); } catch (_) {}
       lastDbPushError = '';
       return jsonSub.endpoint;
     }
@@ -994,6 +1015,13 @@
         const dbCheck = sess?.access_token ? await fetchDbSubscriptionRows(sess) : { rows: [], error: 'لا توجد جلسة JWT' };
         const dbCount = dbCheck.rows.length;
         if (dbCheck.error) lastDbPushError = dbCheck.error;
+        if (dbCount > 0) {
+          const matchedRow = (sub?.endpoint && dbCheck.rows.find(r => r.endpoint === sub.endpoint)) || dbCheck.rows[0];
+          if (matchedRow) {
+            applyPushPrefsToUI(matchedRow);
+            try { localStorage.setItem('bedaya_push_prefs_v1', JSON.stringify(getPushPrefsPayload())); } catch (_) {}
+          }
+        }
 
         if (diagEl) {
           const testLine = lastPushTestDiag
