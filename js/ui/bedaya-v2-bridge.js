@@ -549,14 +549,20 @@
           }
           const jsonSub = sub.toJSON();
           const loc = root.BedayaCore?.getState()?.location || {};
+          const pushHeaders = {
+            'apikey': CFG.SUPABASE_ANON_KEY,
+            'Content-Type': 'application/json',
+            'Prefer': 'resolution=merge-duplicates'
+          };
+          const activeTok = syncMgr.session?.access_token;
+          if (activeTok) {
+            pushHeaders['Authorization'] = `Bearer ${activeTok}`;
+          } else if (CFG.SUPABASE_ANON_KEY && CFG.SUPABASE_ANON_KEY.startsWith('eyJ')) {
+            pushHeaders['Authorization'] = `Bearer ${CFG.SUPABASE_ANON_KEY}`;
+          }
           const res = await fetch(`${CFG.SUPABASE_URL}/rest/v1/bedaya_push_subscriptions`, {
             method: 'POST',
-            headers: {
-              'apikey': CFG.SUPABASE_ANON_KEY,
-              'Authorization': `Bearer ${CFG.SUPABASE_ANON_KEY}`,
-              'Content-Type': 'application/json',
-              'Prefer': 'resolution=merge-duplicates'
-            },
+            headers: pushHeaders,
             body: JSON.stringify({
               endpoint: jsonSub.endpoint,
               p256dh: jsonSub.keys?.p256dh || '',
@@ -725,6 +731,7 @@
     let matchedCount = 0;
     let revealedSilentCount = 0;
     let silentQuiz = null;
+    let silentAyahIdx = 0;
     let speechRec = null;
     let isListening = false;
     let manualStop = false;
@@ -792,9 +799,11 @@
                 const base = silentQuiz.promptText.replace('......', '');
                 promptEl.innerHTML = `${escapeHtml(base)} <span class="px-1.5 py-0.5 rounded bg-emeraldDeep/15 text-emeraldDeep font-bold">${escapeHtml(silentQuiz.correctWord)}</span>`;
               }
-              const firstAyahWords = recEngine.tokenizeWords(currentChallenge.ayahs[0]?.text || '').length;
-              if (revealedSilentCount < firstAyahWords) {
-                revealedSilentCount = firstAyahWords;
+              const cumulativeWords = currentChallenge.ayahs
+                .slice(0, silentAyahIdx + 1)
+                .reduce((acc, a) => acc + recEngine.tokenizeWords(a.text || '').length, 0);
+              if (revealedSilentCount < cumulativeWords) {
+                revealedSilentCount = cumulativeWords;
                 const wordsBox = document.getElementById('b2-rec-words');
                 if (wordsBox) {
                   wordsBox.innerHTML = targetWords.map((w, idx) => {
@@ -803,7 +812,19 @@
                   }).join('');
                 }
               }
-              if (msg) msg.textContent = '✅ أحسنت! إجابة صحيحة وتم إظهار الآية.';
+              if (silentAyahIdx + 1 < currentChallenge.ayahs.length) {
+                if (msg) msg.textContent = '✅ أحسنت! جاري الانتقال للآية التالية...';
+                setTimeout(() => {
+                  silentAyahIdx += 1;
+                  const nextAyah = currentChallenge?.ayahs?.[silentAyahIdx];
+                  silentQuiz = nextAyah ? recEngine.buildSilentQuizQuestion(nextAyah, quranData) : null;
+                  if (!silentQuiz) { loadNewChallenge(); return; }
+                  renderStageOnly();
+                }, 850);
+              } else {
+                if (msg) msg.textContent = '🎉 أحسنت! أتممت المقطع بنجاح — جاري تجهيز تحدٍ جديد...';
+                setTimeout(() => { loadNewChallenge(); }, 1000);
+              }
             } else {
               btn.classList.add('bg-terracotta', 'text-alabaster');
               if (msg) msg.textContent = `❌ الإجابة الصحيحة: ${silentQuiz.correctWord}`;
@@ -825,6 +846,7 @@
       targetWords = recEngine.tokenizeWords(combined);
       matchedCount = 0;
       revealedSilentCount = 0;
+      silentAyahIdx = 0;
       silentQuiz = recEngine.buildSilentQuizQuestion(currentChallenge.ayahs[0], quranData);
       renderRecitationUI();
     }

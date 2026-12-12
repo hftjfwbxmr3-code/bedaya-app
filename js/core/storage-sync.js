@@ -368,7 +368,7 @@
         try {
           const sess = await this.ensureSession();
           if (!sess?.access_token || !sess?.user?.id) {
-            this.syncStatus = 'error';
+            this.syncStatus = 'local_only';
             this.emit();
             return { ok: false, reason: this.lastAuthError || 'no_session' };
           }

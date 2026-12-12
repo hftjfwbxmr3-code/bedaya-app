@@ -61,13 +61,25 @@
     const startIndex = Math.floor(Math.random() * (maxStart + 1));
     const slice = ayahs.slice(startIndex, startIndex + count);
 
+    const stripLeadingBasmala = (surahNum, ayahNum, text) => {
+      if (surahNum === 1 || surahNum === 9 || ayahNum !== 1) return text;
+      const parts = String(text || '').trim().split(/\s+/);
+      if (parts.length > 4) {
+        const firstFour = parts.slice(0, 4).map(normalizeArabicQuran).join(' ');
+        if (firstFour === 'بسم الله الرحمن الرحيم') {
+          return parts.slice(4).join(' ');
+        }
+      }
+      return text;
+    };
+
     return {
       surahNumber: surah.number,
       surahName: surah.name,
       startIndex,
       ayahs: slice.map(a => ({
         numberInSurah: a.numberInSurah,
-        text: a.text
+        text: stripLeadingBasmala(surah.number, a.numberInSurah, a.text)
       }))
     };
   }
