@@ -270,6 +270,7 @@
         const legacy = safeReadLegacy();
         const combined = MergeMod.mergeFullState(syncMgr.localState, legacy, []);
         const payload = MergeMod.exportBackupPayload(combined);
+        try { payload.adhkarFavorites = JSON.parse(localStorage.getItem('bedaya_adhkar_favs_v1') || '[]'); } catch (_) {}
         const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
@@ -286,8 +287,16 @@
           const check = MergeMod.validateBackupPayload(parsed);
           if (!check.valid) { msg.textContent = `❌ ${check.error}`; return; }
           const merged = MergeMod.importBackupSafe(syncMgr.localState, parsed, 'merge');
+          if (Array.isArray(parsed.adhkarFavorites)) {
+            try {
+              const curFavs = JSON.parse(localStorage.getItem('bedaya_adhkar_favs_v1') || '[]');
+              const map = new Map((Array.isArray(curFavs) ? curFavs : []).map(x => [x.id, x]));
+              parsed.adhkarFavorites.forEach(x => { if (x && x.id && !map.has(x.id)) map.set(x.id, x); });
+              localStorage.setItem('bedaya_adhkar_favs_v1', JSON.stringify(Array.from(map.values())));
+            } catch (_) {}
+          }
           await syncMgr.saveLocalState(merged);
-          msg.textContent = '✅ تم التحقق من الملف ودمج البيانات بأمان دون تكرار!';
+          msg.textContent = '✅ تم التحقق من الملف ودمج البيانات والمفضلة بأمان دون تكرار!';
         } catch (e) {
           msg.textContent = `❌ تعذر قراءة الملف: ${e.message}`;
         }
@@ -362,12 +371,202 @@
       });
     });
 
-    // Mount Hisn al-Muslim 35-Chapter Library (lazy DOM: renders only selected chapter for zero lag)
+    // Adhkar Favorites Store v17 (Star ☆/⭐, Toast, Tap-to-Count in Favorites, localStorage + Local Save link)
+    const FAV_KEY = 'bedaya_adhkar_favs_v1';
+    const FAV_COUNT_KEY = 'bedaya_adhkar_fav_counts_v1';
+    let favToastTimer = null;
+    const showFavToast = (text) => {
+      let toast = document.getElementById('b2-fav-toast');
+      if (!toast) {
+        toast = document.createElement('div');
+        toast.id = 'b2-fav-toast';
+        toast.className = 'fixed bottom-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-emeraldDeep text-alabaster border border-goldAntique shadow-lg text-xs font-bold transition-opacity duration-200 pointer-events-none';
+        document.body.appendChild(toast);
+      }
+      toast.textContent = text;
+      toast.style.opacity = '1';
+      toast.style.display = 'block';
+      clearTimeout(favToastTimer);
+      favToastTimer = setTimeout(() => {
+        toast.style.opacity = '0';
+        setTimeout(() => { toast.style.display = 'none'; }, 220);
+      }, 2200);
+    };
+
+    const loadFavs = () => {
+      try {
+        const arr = JSON.parse(localStorage.getItem(FAV_KEY) || '[]');
+        return Array.isArray(arr) ? arr : [];
+      } catch (_) { return []; }
+    };
+    const saveFavs = (arr) => {
+      try { localStorage.setItem(FAV_KEY, JSON.stringify(arr)); } catch (_) {}
+      try {
+        if (syncMgr && syncMgr.localState) {
+          syncMgr.localState.adhkarFavorites = arr;
+          syncMgr.saveLocalState(syncMgr.localState).catch(() => {});
+        }
+      } catch (_) {}
+    };
+    const loadFavCounts = () => {
+      try {
+        const raw = JSON.parse(localStorage.getItem(FAV_COUNT_KEY) || '{}');
+        if (raw && raw.date === todayKey() && raw.counts) return raw.counts;
+      } catch (_) {}
+      return {};
+    };
+    const saveFavCounts = (counts) => {
+      try {
+        localStorage.setItem(FAV_COUNT_KEY, JSON.stringify({ date: todayKey(), counts }));
+      } catch (_) {}
+    };
+
+    const isFav = (id) => loadFavs().some(x => x.id === id);
+    const toggleFavItem = (item) => {
+      const favs = loadFavs();
+      const idx = favs.findIndex(x => x.id === item.id);
+      let added = false;
+      if (idx >= 0) {
+        favs.splice(idx, 1);
+      } else {
+        favs.push(item);
+        added = true;
+      }
+      saveFavs(favs);
+      updateFavBtnLabel();
+      decorateMainAdhkarStars();
+      if (typeof renderHisnCurrent === 'function') renderHisnCurrent();
+      if (typeof renderFavsBox === 'function') renderFavsBox();
+      showFavToast(added ? '⭐ تمت الإضافة للمفضلة' : 'تمت الإزالة من المفضلة');
+    };
+
+    const cardsBox = document.getElementById('adhkarCardsContainer');
+    const filterBar = tab.querySelector('.adhkar-filter-btn')?.parentElement;
+    let renderHisnCurrent = null;
+
+    // Favorites container
+    let favsBox = document.getElementById('b2-favs-box');
+    if (!favsBox) {
+      favsBox = document.createElement('div');
+      favsBox.id = 'b2-favs-box';
+      favsBox.className = 'p-4 rounded-2xl bg-alabaster border border-sandstone shadow-sm space-y-3 mt-2 hidden';
+      favsBox.style.display = 'none';
+      tab.appendChild(favsBox);
+    }
+
+    function renderFavsBox() {
+      const favs = loadFavs();
+      const counts = loadFavCounts();
+      if (!favs.length) {
+        favsBox.innerHTML = `
+          <div class="text-center py-8 px-4 space-y-2">
+            <div class="text-3xl">☆</div>
+            <p class="text-sm font-bold text-emeraldDeep leading-relaxed">لم تقم بإضافة أي أذكار للمفضلة بعد.. اضغط على علامة النجمة بجانب أي ذكر لحفظه هنا</p>
+          </div>
+        `;
+        return;
+      }
+      favsBox.innerHTML = `
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="font-extrabold text-emeraldDeep text-base">⭐ الأذكار والأدعية المفضلة (${favs.length})</h3>
+          <span class="text-[11px] text-stoneMuted font-semibold">اضغط على الكارت للعدّ</span>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          ${favs.map(item => {
+            const target = Number(item.target || 1);
+            const count = Number(counts[item.id] || 0);
+            const done = count >= target;
+            return `
+              <div data-fav-card="${escapeHtml(item.id)}" data-fav-target="${target}" class="p-4 rounded-2xl border transition cursor-pointer select-none flex flex-col justify-between space-y-3 ${done ? 'bg-emeraldSoft border-emeraldMid' : 'bg-parchment border-sandstone hover:border-goldAntique'}">
+                <div class="space-y-2">
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                      <h4 class="font-bold text-emeraldDeep text-sm">${escapeHtml(item.title || 'ذكر مفضل')}</h4>
+                      ${item.source ? `<span class="text-[11px] text-goldDark font-semibold block mt-0.5">${escapeHtml(item.source)}</span>` : ''}
+                    </div>
+                    <button type="button" data-remove-fav="${escapeHtml(item.id)}" class="px-2 py-0.5 rounded-full bg-emeraldDeep text-amber-300 border border-emeraldDeep text-sm shrink-0 hover:scale-110 transition" title="إزالة من المفضلة">⭐</button>
+                  </div>
+                  <p class="adhkar-text font-sacred text-lg text-ink leading-loose" style="font-size:${adhkarFontScale}%" dir="rtl">${escapeHtml(item.text || '')}</p>
+                </div>
+                <div class="flex items-center justify-between pt-2 border-t border-sandstone/70 text-xs">
+                  <span class="font-bold ${done ? 'text-emeraldDeep' : 'text-stoneMuted'}">${done ? '✓ اكتمل التكرار' : 'اضغط للعدّ'}</span>
+                  <span class="px-2.5 py-1 rounded-full bg-alabaster border border-sandstone font-extrabold text-emeraldDeep tabular-nums">${count} / ${target}</span>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+      favsBox.querySelectorAll('[data-remove-fav]').forEach(btn => {
+        btn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          toggleFavItem({ id: btn.dataset.removeFav });
+        });
+      });
+      favsBox.querySelectorAll('[data-fav-card]').forEach(card => {
+        card.addEventListener('click', () => {
+          const id = card.dataset.favCard;
+          const target = Number(card.dataset.favTarget || 1);
+          const nextCounts = loadFavCounts();
+          const cur = Number(nextCounts[id] || 0);
+          nextCounts[id] = cur >= target ? 0 : cur + 1;
+          saveFavCounts(nextCounts);
+          renderFavsBox();
+        });
+      });
+    }
+
+    function updateFavBtnLabel() {
+      const fb = document.getElementById('b2-favs-subtab-btn');
+      if (!fb) return;
+      const count = loadFavs().length;
+      fb.textContent = count > 0 ? `⭐ المفضلة (${count})` : '⭐ المفضلة';
+    }
+
+    function decorateMainAdhkarStars() {
+      if (!cardsBox) return;
+      cardsBox.querySelectorAll('[data-dhikr-card]').forEach(card => {
+        const id = card.dataset.dhikrCard;
+        const headerRow = card.querySelector('h4')?.parentElement;
+        if (!headerRow) return;
+        let starBtn = headerRow.querySelector('[data-main-fav-btn]');
+        if (!starBtn) {
+          starBtn = document.createElement('button');
+          starBtn.type = 'button';
+          starBtn.dataset.mainFavBtn = id;
+          starBtn.title = 'إضافة إلى المفضلة';
+          starBtn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            const title = card.querySelector('h4')?.textContent?.trim() || '';
+            const text = card.querySelector('p')?.textContent?.trim() || '';
+            const target = Number(card.dataset.dhikrTarget || 1);
+            const source = headerRow.querySelector('span')?.textContent?.trim() || '';
+            toggleFavItem({ id, title, text, target, source });
+          });
+          headerRow.appendChild(starBtn);
+        }
+        const liked = isFav(id);
+        starBtn.textContent = liked ? '⭐' : '☆';
+        starBtn.className = liked
+          ? 'px-2 py-0.5 rounded-full bg-emeraldDeep text-amber-300 border border-emeraldDeep text-sm shrink-0 hover:scale-110 transition'
+          : 'px-2 py-0.5 rounded-full bg-alabaster text-stoneMuted border border-sandstone text-sm shrink-0 hover:border-goldAntique hover:scale-110 transition';
+      });
+    }
+
+    if (cardsBox && !cardsBox.dataset.b2HeartObserved) {
+      cardsBox.dataset.b2HeartObserved = '1';
+      decorateMainAdhkarStars();
+      const obs = new MutationObserver(() => decorateMainAdhkarStars());
+      obs.observe(cardsBox, { childList: true });
+    }
+
+    // Mount Hisn al-Muslim 35-Chapter Library as a dedicated sub-tab right next to Morning/Evening
     const chapters = root.HISN_ADHKAR_CHAPTERS;
     if (Array.isArray(chapters) && chapters.length && !document.getElementById('b2-hisn-box')) {
       const hisnBox = document.createElement('div');
       hisnBox.id = 'b2-hisn-box';
-      hisnBox.className = 'p-4 rounded-2xl bg-alabaster border border-sandstone shadow-sm space-y-3 mt-4';
+      hisnBox.className = 'p-4 rounded-2xl bg-alabaster border border-sandstone shadow-sm space-y-3 mt-2 hidden';
+      hisnBox.style.display = 'none';
       hisnBox.innerHTML = `
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -388,22 +587,93 @@
         if (!listEl || !ch) return;
         listEl.innerHTML = ch.items.map((item, idx) => {
           const repLabel = item.target === 1 ? 'مرة واحدة' : item.target === 3 ? 'ثلاث مرات' : `${item.target} مرة`;
+          const fid = `hisn_${ch.id}_${idx}`;
+          const liked = isFav(fid);
+          const starCls = liked
+            ? 'px-2 py-0.5 rounded-full bg-emeraldDeep text-amber-300 border border-emeraldDeep text-sm shrink-0 hover:scale-110 transition'
+            : 'px-2 py-0.5 rounded-full bg-alabaster text-stoneMuted border border-sandstone text-sm shrink-0 hover:border-goldAntique hover:scale-110 transition';
           return `
             <div class="p-3.5 rounded-xl bg-parchment border border-sandstone space-y-2">
               <div class="flex items-center justify-between gap-2 text-xs">
                 <span class="font-bold text-emeraldDeep">${idx + 1}. ${escapeHtml(ch.title)}</span>
-                <span class="px-2 py-0.5 rounded-full bg-emeraldDeep/10 text-emeraldDeep font-bold">${repLabel}</span>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <span class="px-2 py-0.5 rounded-full bg-emeraldDeep/10 text-emeraldDeep font-bold">${repLabel}</span>
+                  <button type="button" data-hisn-fav-idx="${idx}" class="${starCls}" title="إضافة إلى المفضلة">${liked ? '⭐' : '☆'}</button>
+                </div>
               </div>
               <p class="adhkar-text font-sacred text-base leading-loose text-ink" style="font-size:${adhkarFontScale}%" dir="rtl">${escapeHtml(item.text)}</p>
               <div class="text-[11px] text-stoneMuted font-semibold">📖 ${escapeHtml(item.source)}</div>
             </div>
           `;
         }).join('');
+
+        listEl.querySelectorAll('[data-hisn-fav-idx]').forEach(btn => {
+          btn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            const idx = Number(btn.dataset.hisnFavIdx);
+            const it = ch.items[idx];
+            if (!it) return;
+            toggleFavItem({
+              id: `hisn_${ch.id}_${idx}`,
+              title: ch.title,
+              text: it.text,
+              target: it.target,
+              source: it.source
+            });
+          });
+        });
       };
 
       const sel = document.getElementById('b2-hisn-chapter-select');
+      renderHisnCurrent = () => renderChapter(sel.value);
       sel.addEventListener('change', () => renderChapter(sel.value));
       renderChapter(chapters[0].id);
+
+      if (filterBar && !document.getElementById('b2-hisn-subtab-btn')) {
+        const subBtn = document.createElement('button');
+        subBtn.id = 'b2-hisn-subtab-btn';
+        subBtn.type = 'button';
+        subBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-parchment text-ink border border-sandstone';
+        subBtn.textContent = '📚 حصن المسلم الشامل';
+        filterBar.appendChild(subBtn);
+
+        const favBtn = document.createElement('button');
+        favBtn.id = 'b2-favs-subtab-btn';
+        favBtn.type = 'button';
+        favBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-parchment text-ink border border-sandstone';
+        filterBar.appendChild(favBtn);
+        updateFavBtnLabel();
+        renderFavsBox();
+
+        const setSubView = (mode) => {
+          subBtn.className = mode === 'hisn'
+            ? 'px-3 py-1.5 rounded-lg text-xs font-bold bg-emeraldDeep text-alabaster'
+            : 'px-3 py-1.5 rounded-lg text-xs font-bold bg-parchment text-ink border border-sandstone';
+          favBtn.className = mode === 'favs'
+            ? 'px-3 py-1.5 rounded-lg text-xs font-bold bg-emeraldDeep text-alabaster'
+            : 'px-3 py-1.5 rounded-lg text-xs font-bold bg-parchment text-ink border border-sandstone';
+          if (mode === 'hisn' || mode === 'favs') {
+            tab.querySelectorAll('.adhkar-filter-btn').forEach(b => {
+              b.className = 'adhkar-filter-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-parchment text-ink border border-sandstone';
+            });
+          }
+          if (cardsBox) {
+            cardsBox.classList.toggle('hidden', mode !== 'main');
+            cardsBox.style.display = mode === 'main' ? '' : 'none';
+          }
+          hisnBox.classList.toggle('hidden', mode !== 'hisn');
+          hisnBox.style.display = mode === 'hisn' ? '' : 'none';
+          favsBox.classList.toggle('hidden', mode !== 'favs');
+          favsBox.style.display = mode === 'favs' ? '' : 'none';
+          if (mode === 'favs') renderFavsBox();
+        };
+
+        subBtn.addEventListener('click', () => setSubView('hisn'));
+        favBtn.addEventListener('click', () => setSubView('favs'));
+        tab.querySelectorAll('.adhkar-filter-btn').forEach(b => {
+          b.addEventListener('click', () => setSubView('main'));
+        });
+      }
     }
 
   }
@@ -736,6 +1006,9 @@
     let isListening = false;
     let manualStop = false;
     let lastHeardText = '';
+    let micErrorMsg = '';
+    let recRestartTimer = null;
+    let emptyRestartCount = 0;
 
     function updateMicBtnUI() {
       const micBtn = document.getElementById('b2-rec-toggle-mic');
@@ -747,6 +1020,10 @@
     function stopMic() {
       manualStop = true;
       isListening = false;
+      if (recRestartTimer) {
+        clearTimeout(recRestartTimer);
+        recRestartTimer = null;
+      }
       if (speechRec) {
         try { speechRec.onend = null; speechRec.onresult = null; speechRec.onerror = null; } catch (_) {}
         try { speechRec.abort(); } catch (_) {}
@@ -754,6 +1031,7 @@
         speechRec = null;
       }
       updateMicBtnUI();
+      renderStageOnly();
     }
 
     function renderStageOnly() {
@@ -767,7 +1045,7 @@
         <div class="text-xs font-bold text-goldDark">
           ${escapeHtml(formatDisplaySurahName(currentChallenge.surahName))} — الآيات (${currentChallenge.ayahs.map(a => a.numberInSurah).join(' - ')})
         </div>
-        ${recMode === 'mic' ? `<div id="b2-rec-heard" class="text-xs text-stoneMuted">🎙️ ${lastHeardText ? `ما سمعه المايك: <strong class="text-ink">${escapeHtml(lastHeardText)}</strong>` : 'اضغط «ابدأ التسميع بالمايك» واقرأ بصوت واضح...'}</div>` : ''}
+        ${recMode === 'mic' ? `<div id="b2-rec-heard" class="text-xs ${micErrorMsg ? 'text-terracotta font-bold' : 'text-stoneMuted'}">${micErrorMsg ? escapeHtml(micErrorMsg) : (lastHeardText ? `🎙️ ما سمعه المايك: <strong class="text-ink">${escapeHtml(lastHeardText)}</strong>` : (isListening ? '🎙️ أسمعك الآن... اقرأ الآية بصوت واضح' : '🎙️ اضغط «ابدأ التسميع بالمايك» واقرأ بصوت واضح...'))}</div>` : ''}
         <div id="b2-rec-words" class="font-sacred text-xl leading-loose flex flex-wrap gap-1.5" dir="rtl">
           ${targetWords.map((w, idx) => {
             const shown = recMode === 'mic' ? idx < matchedCount : idx < revealedSilentCount;
@@ -847,17 +1125,28 @@
       if (!currentChallenge) { loadNewChallenge(); return; }
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!SR) return;
+      if (recRestartTimer) {
+        clearTimeout(recRestartTimer);
+        recRestartTimer = null;
+      }
       manualStop = false;
       isListening = true;
+      micErrorMsg = '';
+      emptyRestartCount = 0;
       updateMicBtnUI();
+      renderStageOnly();
 
       const launch = () => {
         if (manualStop || !isListening) return;
+        let gotResultThisSession = false;
         speechRec = new SR();
         speechRec.lang = 'ar-EG';
         speechRec.continuous = true;
         speechRec.interimResults = true;
         speechRec.onresult = ev => {
+          gotResultThisSession = true;
+          emptyRestartCount = 0;
+          micErrorMsg = '';
           let txt = '';
           for (let i = ev.resultIndex; i < ev.results.length; i++) {
             txt += ' ' + ev.results[i][0].transcript;
@@ -869,22 +1158,47 @@
           }
           renderStageOnly();
         };
-        speechRec.onerror = () => {
-          if (!manualStop && isListening) {
-            setTimeout(() => { if (!manualStop && isListening) launch(); }, 300);
-          } else {
+        speechRec.onerror = ev => {
+          const code = ev?.error || '';
+          const fatalMap = {
+            'not-allowed': '⚠️ يرجى السماح بصلاحية الميكروفون من إعدادات المتصفح.',
+            'service-not-allowed': '⚠️ خدمة التعرف على الصوت غير مسموحة في هذا المتصفح.',
+            'audio-capture': '⚠️ المايك مشغول (مثل مكالمة جارية) أو غير متاح حالياً.',
+            'network': '⚠️ يلزم اتصال إنترنت لتشغيل المايك في هذا المتصفح.'
+          };
+          if (fatalMap[code]) {
+            micErrorMsg = fatalMap[code];
             stopMic();
+          } else if (code === 'no-speech') {
+            micErrorMsg = '⚠️ لم يتم سماع صوت — اقترب من المايك وحاول مرة أخرى.';
           }
         };
         speechRec.onend = () => {
-          if (!manualStop && isListening) {
-            setTimeout(() => { if (!manualStop && isListening) launch(); }, 150);
-          } else {
+          if (manualStop || !isListening || micErrorMsg) {
             isListening = false;
             updateMicBtnUI();
+            renderStageOnly();
+            return;
           }
+          if (!gotResultThisSession) {
+            emptyRestartCount += 1;
+          }
+          if (emptyRestartCount >= 2) {
+            micErrorMsg = '⏹️ توقف المايك لعدم التقاط صوت واضح — اضغط بدء للتجربة مجدداً.';
+            stopMic();
+            return;
+          }
+          recRestartTimer = setTimeout(() => {
+            recRestartTimer = null;
+            if (!manualStop && isListening) launch();
+          }, 450);
         };
-        try { speechRec.start(); } catch (_) { stopMic(); }
+        try {
+          speechRec.start();
+        } catch (err) {
+          micErrorMsg = '⚠️ تعذر تشغيل المايك حالياً.';
+          stopMic();
+        }
       };
       launch();
     }
