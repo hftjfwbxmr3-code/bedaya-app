@@ -18,6 +18,8 @@
       .replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, '')
       // Normalize Alef variants (including Alef Wasla \u0671)
       .replace(/[\u0622\u0623\u0625\u0671]/g, 'ا')
+      .replace(/ؤ/g, 'و')
+      .replace(/ئ/g, 'ي')
       // Normalize Ta Marbuta & Alef Maqsura for forgiving spoken matching
       .replace(/ة/g, 'ه')
       .replace(/ى/g, 'ي')
@@ -83,11 +85,14 @@
       const sp = spoken[i].norm;
       if (!sp) continue;
 
-      // Check exact match or 1-word lookahead (in case speech API skipped a short particle)
-      if (target[cursor].norm === sp) {
+      const tw0 = target[cursor].norm;
+      const isClose = (a, b) => a === b || (a.length >= 3 && b.length >= 3 && (a.includes(b) || b.includes(a)));
+      if (isClose(tw0, sp)) {
         cursor += 1;
-      } else if (cursor + 1 < target.length && target[cursor + 1].norm === sp) {
+      } else if (cursor + 1 < target.length && isClose(target[cursor + 1].norm, sp)) {
         cursor += 2;
+      } else if (cursor + 2 < target.length && isClose(target[cursor + 2].norm, sp)) {
+        cursor += 3;
       }
     }
 

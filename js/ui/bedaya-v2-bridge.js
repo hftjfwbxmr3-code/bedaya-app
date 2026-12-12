@@ -141,7 +141,7 @@
   function injectHeaderControls() {
     if (document.getElementById('bedaya-sync-pill')) return;
     // Place cleanly inside the existing top header action bar (next to تجربة الصوت / م. زياد أسامة)
-    const soundBtn = document.getElementById('btnTestSound') || document.querySelector('header button');
+    const soundBtn = document.getElementById('btnTestChime') || document.getElementById('btnTestSound') || document.getElementById('themeSelector');
     const targetRow = soundBtn ? soundBtn.parentElement : document.querySelector('header');
 
     const pill = document.createElement('button');
@@ -456,18 +456,14 @@
     document.getElementById('b2-test-iqama').onclick = () => playLoudAlert('iqama');
     document.getElementById('b2-stop-adhan').onclick = () => stopLoudAlert();
 
-    // Inject Prayer Minute Offsets & Background Push inside b2-iqama-card
+    // Inject Prayer Minute Offsets (cleanly separated from Background Push)
     const offsetsWrap = document.createElement('div');
     offsetsWrap.className = 'pt-2 border-t border-sandstone space-y-2';
     const coreState = root.BedayaCore?.getState ? root.BedayaCore.getState() : null;
     const currentOffs = coreState?.prayerOffsets || { fajr: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0 };
     offsetsWrap.innerHTML = `
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <span class="text-xs font-bold text-emeraldDeep">⏱️ ضبط فرق الدقائق عن المسجد (+ / - دقيقة):</span>
-        <button id="b2-enable-bg-push" type="button" class="px-3 py-1 rounded-xl bg-emeraldDeep text-alabaster text-xs font-bold">🔔 تفعيل إشعارات الخلفية</button>
-      </div>
-      <div id="b2-bg-push-status" class="text-[11px] text-stoneMuted"></div>
-      <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+      <div class="text-xs font-bold text-emeraldDeep">⏱️ ضبط فرق الدقائق عن المسجد (+ / - دقيقة):</div>
+      <div id="b2-prayer-offsets-grid" class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
         ${['fajr:الفجر', 'dhuhr:الظهر', 'asr:العصر', 'maghrib:المغرب', 'isha:العشاء'].map(item => {
           const [id, name] = item.split(':');
           const val = Number(currentOffs[id] || 0);
@@ -478,6 +474,13 @@
             </label>
           `;
         }).join('')}
+      </div>
+      <div id="b2-bg-push-box" class="pt-2 border-t border-sandstone/70 flex flex-col gap-1.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-xs font-bold text-emeraldDeep">🔔 إشعارات الخلفية (حتى والتطبيق مغلق):</span>
+          <button id="b2-enable-bg-push" type="button" class="px-3 py-1.5 rounded-xl bg-emeraldDeep text-alabaster text-xs font-bold">🔔 تفعيل إشعارات الخلفية</button>
+        </div>
+        <div id="b2-bg-push-status" class="text-[11px] text-stoneMuted"></div>
       </div>
     `;
     card.appendChild(offsetsWrap);
@@ -516,14 +519,37 @@
           return;
         }
         try {
-          const reg = await navigator.serviceWorker.ready;
+          pushStatus.textContent = '⏳ جاري ربط إشعارات الخلفية...';
+          let reg = await navigator.serviceWorker.getRegistration('./sw.js');
+          if (!reg) reg = await navigator.serviceWorker.register('./sw.js');
+          reg = await navigator.serviceWorker.ready;
+          if (!reg || !reg.pushManager) {
+            pushStatus.textContent = '⚠️ المتصفح لا يدعم PushManager على هذا الوضع (على iPhone ثبّت التطبيق على الشاشة الرئيسية أولاً).';
+            return;
+          }
           const b64 = CFG.VAPID_PUBLIC_KEY.replace(/-/g, '+').replace(/_/g, '/');
           const raw = atob(b64 + '='.repeat((4 - b64.length % 4) % 4));
           const keyArr = new Uint8Array([...raw].map(c => c.charCodeAt(0)));
-          const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyArr });
+          let sub = await reg.pushManager.getSubscription();
+          if (sub) {
+            try {
+              const existingKey = sub.options?.applicationServerKey ? new Uint8Array(sub.options.applicationServerKey) : null;
+              const sameKey = existingKey && existingKey.length === keyArr.length && existingKey.every((v, i) => v === keyArr[i]);
+              if (!sameKey) {
+                await sub.unsubscribe();
+                sub = null;
+              }
+            } catch (_) {
+              try { await sub.unsubscribe(); } catch (__) {}
+              sub = null;
+            }
+          }
+          if (!sub) {
+            sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyArr });
+          }
           const jsonSub = sub.toJSON();
           const loc = root.BedayaCore?.getState()?.location || {};
-          await fetch(`${CFG.SUPABASE_URL}/rest/v1/bedaya_push_subscriptions`, {
+          const res = await fetch(`${CFG.SUPABASE_URL}/rest/v1/bedaya_push_subscriptions`, {
             method: 'POST',
             headers: {
               'apikey': CFG.SUPABASE_ANON_KEY,
@@ -543,15 +569,20 @@
               enabled: true
             })
           });
+          if (!res.ok) {
+            const errTxt = await res.text().catch(() => '');
+            throw new Error(`HTTP ${res.status}${errTxt ? ': ' + errTxt.slice(0, 80) : ''}`);
+          }
           pushStatus.textContent = '✅ تم تفعيل إشعارات الخلفية بنجاح! ستصلك التنبيهات حتى والتطبيق مغلق.';
         } catch (err) {
-          pushStatus.textContent = '⚠️ تعذر ربط إشعارات الخلفية حالياً.';
+          const reason = err?.message ? ` (${err.message})` : '';
+          pushStatus.textContent = `⚠️ تعذر ربط إشعارات الخلفية حالياً${reason}.`;
         }
       });
     }
 
     // Hook existing header "تجربة الصوت" button to loud alert too
-    const hdrSound = document.getElementById('btnTestSound');
+    const hdrSound = document.getElementById('btnTestChime') || document.getElementById('btnTestSound');
     if (hdrSound) {
       hdrSound.addEventListener('click', () => playLoudAlert('adhan'));
     }
@@ -696,17 +727,95 @@
     let silentQuiz = null;
     let speechRec = null;
     let isListening = false;
+    let manualStop = false;
+    let lastHeardText = '';
+
+    function updateMicBtnUI() {
+      const micBtn = document.getElementById('b2-rec-toggle-mic');
+      if (!micBtn) return;
+      micBtn.className = `px-3 py-1.5 rounded-xl ${isListening ? 'bg-terracotta' : 'bg-emeraldDeep'} text-alabaster text-xs font-bold`;
+      micBtn.textContent = isListening ? '⏹ إيقاف المايك' : '🎙️ ابدأ التسميع بالمايك';
+    }
 
     function stopMic() {
+      manualStop = true;
       isListening = false;
       if (speechRec) {
+        try { speechRec.onend = null; speechRec.onresult = null; speechRec.onerror = null; } catch (_) {}
+        try { speechRec.abort(); } catch (_) {}
         try { speechRec.stop(); } catch (_) {}
         speechRec = null;
+      }
+      updateMicBtnUI();
+    }
+
+    function renderStageOnly() {
+      const stage = document.getElementById('b2-rec-stage');
+      if (!stage) return;
+      if (!currentChallenge) {
+        stage.innerHTML = `<p class="text-xs text-stoneMuted">اضغط <strong>«🎲 تحدي عشوائي جديد»</strong> ليختار لك التطبيق آيات عشوائية وتبدأ التسميع.</p>`;
+        return;
+      }
+      stage.innerHTML = `
+        <div class="text-xs font-bold text-goldDark">
+          ${escapeHtml(formatDisplaySurahName(currentChallenge.surahName))} — الآيات (${currentChallenge.ayahs.map(a => a.numberInSurah).join(' - ')})
+        </div>
+        ${recMode === 'mic' ? `<div id="b2-rec-heard" class="text-xs text-stoneMuted">🎙️ ${lastHeardText ? `ما سمعه المايك: <strong class="text-ink">${escapeHtml(lastHeardText)}</strong>` : 'اضغط «ابدأ التسميع بالمايك» واقرأ بصوت واضح...'}</div>` : ''}
+        <div id="b2-rec-words" class="font-sacred text-xl leading-loose flex flex-wrap gap-1.5" dir="rtl">
+          ${targetWords.map((w, idx) => {
+            const shown = recMode === 'mic' ? idx < matchedCount : idx < revealedSilentCount;
+            return `<span class="px-1.5 py-0.5 rounded ${shown ? 'bg-emeraldDeep/15 text-emeraldDeep font-bold' : 'bg-sandstone/40 text-transparent select-none'}">${escapeHtml(w.raw)}</span>`;
+          }).join('')}
+        </div>
+        ${recMode === 'silent' && silentQuiz ? `
+          <div class="pt-3 border-t border-sandstone space-y-2">
+            <div class="text-xs font-bold text-emeraldDeep">✍️ أكمل نهاية الآية:</div>
+            <div id="b2-silent-prompt" class="font-sacred text-base text-ink">${escapeHtml(silentQuiz.promptText)}</div>
+            <div class="grid grid-cols-2 gap-2">
+              ${silentQuiz.options.map(opt => `
+                <button type="button" data-silent-opt="${escapeHtml(opt)}" class="px-3 py-2 rounded-xl bg-alabaster border border-sandstone text-sm font-sacred text-ink hover:border-emeraldDeep transition">${escapeHtml(opt)}</button>
+              `).join('')}
+            </div>
+            <div id="b2-silent-quiz-msg" class="text-xs font-bold"></div>
+          </div>
+        ` : ''}
+      `;
+
+      if (recMode === 'silent' && silentQuiz) {
+        stage.querySelectorAll('[data-silent-opt]').forEach(btn => {
+          btn.onclick = () => {
+            const msg = document.getElementById('b2-silent-quiz-msg');
+            const promptEl = document.getElementById('b2-silent-prompt');
+            if (btn.dataset.silentOpt === silentQuiz.correctWord) {
+              btn.classList.add('bg-emeraldDeep', 'text-alabaster');
+              if (promptEl) {
+                const base = silentQuiz.promptText.replace('......', '');
+                promptEl.innerHTML = `${escapeHtml(base)} <span class="px-1.5 py-0.5 rounded bg-emeraldDeep/15 text-emeraldDeep font-bold">${escapeHtml(silentQuiz.correctWord)}</span>`;
+              }
+              const firstAyahWords = recEngine.tokenizeWords(currentChallenge.ayahs[0]?.text || '').length;
+              if (revealedSilentCount < firstAyahWords) {
+                revealedSilentCount = firstAyahWords;
+                const wordsBox = document.getElementById('b2-rec-words');
+                if (wordsBox) {
+                  wordsBox.innerHTML = targetWords.map((w, idx) => {
+                    const shown = idx < revealedSilentCount;
+                    return `<span class="px-1.5 py-0.5 rounded ${shown ? 'bg-emeraldDeep/15 text-emeraldDeep font-bold' : 'bg-sandstone/40 text-transparent select-none'}">${escapeHtml(w.raw)}</span>`;
+                  }).join('');
+                }
+              }
+              if (msg) msg.textContent = '✅ أحسنت! إجابة صحيحة وتم إظهار الآية.';
+            } else {
+              btn.classList.add('bg-terracotta', 'text-alabaster');
+              if (msg) msg.textContent = `❌ الإجابة الصحيحة: ${silentQuiz.correctWord}`;
+            }
+          };
+        });
       }
     }
 
     async function loadNewChallenge() {
       stopMic();
+      lastHeardText = '';
       if (!quranData) {
         await loadAndVerifyMushaf();
       }
@@ -718,6 +827,52 @@
       revealedSilentCount = 0;
       silentQuiz = recEngine.buildSilentQuizQuestion(currentChallenge.ayahs[0], quranData);
       renderRecitationUI();
+    }
+
+    function startMicListening() {
+      if (!currentChallenge) { loadNewChallenge(); return; }
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) return;
+      manualStop = false;
+      isListening = true;
+      updateMicBtnUI();
+
+      const launch = () => {
+        if (manualStop || !isListening) return;
+        speechRec = new SR();
+        speechRec.lang = 'ar-EG';
+        speechRec.continuous = true;
+        speechRec.interimResults = true;
+        speechRec.onresult = ev => {
+          let txt = '';
+          for (let i = ev.resultIndex; i < ev.results.length; i++) {
+            txt += ' ' + ev.results[i][0].transcript;
+          }
+          lastHeardText = txt.trim();
+          const res = recEngine.evaluateSpokenTranscript(targetWords, lastHeardText, matchedCount);
+          if (res.matchedCount !== matchedCount) {
+            matchedCount = res.matchedCount;
+          }
+          renderStageOnly();
+        };
+        speechRec.onerror = () => {
+          if (!manualStop && isListening) {
+            setTimeout(() => { if (!manualStop && isListening) launch(); }, 300);
+          } else {
+            stopMic();
+          }
+        };
+        speechRec.onend = () => {
+          if (!manualStop && isListening) {
+            setTimeout(() => { if (!manualStop && isListening) launch(); }, 150);
+          } else {
+            isListening = false;
+            updateMicBtnUI();
+          }
+        };
+        try { speechRec.start(); } catch (_) { stopMic(); }
+      };
+      launch();
     }
 
     function renderRecitationUI() {
@@ -772,34 +927,10 @@
           `}
         </div>
 
-        <div id="b2-rec-stage" class="p-4 rounded-xl bg-parchment border border-sandstone space-y-3">
-          ${!currentChallenge ? `
-            <p class="text-xs text-stoneMuted">اضغط <strong>«🎲 تحدي عشوائي جديد»</strong> ليختار لك التطبيق آيات عشوائية وتبدأ التسميع.</p>
-          ` : `
-            <div class="text-xs font-bold text-goldDark">
-              ${escapeHtml(formatDisplaySurahName(currentChallenge.surahName))} — الآيات (${currentChallenge.ayahs.map(a => a.numberInSurah).join(' - ')})
-            </div>
-            <div class="font-sacred text-xl leading-loose flex flex-wrap gap-1.5" dir="rtl">
-              ${targetWords.map((w, idx) => {
-                const shown = recMode === 'mic' ? idx < matchedCount : idx < revealedSilentCount;
-                return `<span class="px-1.5 py-0.5 rounded ${shown ? 'bg-emeraldDeep/15 text-emeraldDeep font-bold' : 'bg-sandstone/40 text-transparent select-none'}">${escapeHtml(w.raw)}</span>`;
-              }).join('')}
-            </div>
-            ${recMode === 'silent' && silentQuiz ? `
-              <div class="pt-3 border-t border-sandstone space-y-2">
-                <div class="text-xs font-bold text-emeraldDeep">✍️ أكمل نهاية الآية:</div>
-                <div class="font-sacred text-base text-ink">${escapeHtml(silentQuiz.promptText)}</div>
-                <div class="grid grid-cols-2 gap-2">
-                  ${silentQuiz.options.map(opt => `
-                    <button type="button" data-silent-opt="${escapeHtml(opt)}" class="px-3 py-2 rounded-xl bg-alabaster border border-sandstone text-sm font-sacred text-ink hover:border-emeraldDeep transition">${escapeHtml(opt)}</button>
-                  `).join('')}
-                </div>
-                <div id="b2-silent-quiz-msg" class="text-xs font-bold"></div>
-              </div>
-            ` : ''}
-          `}
-        </div>
+        <div id="b2-rec-stage" class="p-4 rounded-xl bg-parchment border border-sandstone space-y-3"></div>
       `;
+
+      renderStageOnly();
 
       document.getElementById('b2-rec-scope').onchange = async e => {
         recScope = e.target.value;
@@ -819,57 +950,22 @@
       if (recMode === 'mic') {
         const hintBtn = document.getElementById('b2-rec-hint');
         if (hintBtn) hintBtn.onclick = () => {
-          if (matchedCount < targetWords.length) { matchedCount++; renderRecitationUI(); }
+          if (matchedCount < targetWords.length) { matchedCount++; renderStageOnly(); }
         };
         const micBtn = document.getElementById('b2-rec-toggle-mic');
         if (micBtn) micBtn.onclick = () => {
-          if (isListening) { stopMic(); renderRecitationUI(); return; }
-          if (!currentChallenge) { loadNewChallenge(); return; }
-          const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-          if (!SR) return;
-          speechRec = new SR();
-          speechRec.lang = 'ar-SA';
-          speechRec.continuous = true;
-          speechRec.interimResults = true;
-          speechRec.onresult = ev => {
-            let txt = '';
-            for (let i = ev.resultIndex; i < ev.results.length; i++) {
-              txt += ' ' + ev.results[i][0].transcript;
-            }
-            const res = recEngine.evaluateSpokenTranscript(targetWords, txt, matchedCount);
-            if (res.matchedCount !== matchedCount) {
-              matchedCount = res.matchedCount;
-              renderRecitationUI();
-            }
-          };
-          speechRec.onerror = () => { stopMic(); renderRecitationUI(); };
-          speechRec.onend = () => { isListening = false; renderRecitationUI(); };
-          isListening = true;
-          speechRec.start();
-          renderRecitationUI();
+          if (isListening) { stopMic(); } else { startMicListening(); }
         };
       } else {
         const revWord = document.getElementById('b2-rec-reveal-word');
         if (revWord) revWord.onclick = () => {
-          if (revealedSilentCount < targetWords.length) { revealedSilentCount++; renderRecitationUI(); }
+          if (revealedSilentCount < targetWords.length) { revealedSilentCount++; renderStageOnly(); }
         };
         const revAll = document.getElementById('b2-rec-reveal-all');
         if (revAll) revAll.onclick = () => {
           revealedSilentCount = targetWords.length;
-          renderRecitationUI();
+          renderStageOnly();
         };
-        recBox.querySelectorAll('[data-silent-opt]').forEach(btn => {
-          btn.onclick = () => {
-            const msg = document.getElementById('b2-silent-quiz-msg');
-            if (btn.dataset.silentOpt === silentQuiz.correctWord) {
-              btn.classList.add('bg-emeraldDeep', 'text-alabaster');
-              if (msg) msg.textContent = '✅ أحسنت! إجابة صحيحة.';
-            } else {
-              btn.classList.add('bg-terracotta', 'text-alabaster');
-              if (msg) msg.textContent = `❌ الإجابة الصحيحة: ${silentQuiz.correctWord}`;
-            }
-          };
-        });
       }
     }
 

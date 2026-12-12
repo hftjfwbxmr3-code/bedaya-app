@@ -317,7 +317,7 @@
         return this.session;
       } catch (err) {
         this.lastAuthError = err.message || 'Failed to connect';
-        this.syncStatus = 'error';
+        this.syncStatus = 'local_only';
         this.emit();
         return null;
       }
