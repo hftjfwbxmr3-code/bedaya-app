@@ -98,12 +98,27 @@ CREATE TABLE IF NOT EXISTS public.bedaya_push_subscriptions (
 
 ALTER TABLE public.bedaya_push_subscriptions ENABLE ROW LEVEL SECURITY;
 
+-- Upgrade columns safely if table already exists
+ALTER TABLE public.bedaya_push_subscriptions
+  ADD COLUMN IF NOT EXISTS adhkar_morning BOOLEAN NOT NULL DEFAULT TRUE,
+  ADD COLUMN IF NOT EXISTS adhkar_evening BOOLEAN NOT NULL DEFAULT TRUE,
+  ADD COLUMN IF NOT EXISTS prayer_alerts BOOLEAN NOT NULL DEFAULT TRUE,
+  ADD COLUMN IF NOT EXISTS wird_reminder BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD COLUMN IF NOT EXISTS custom_reminder_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD COLUMN IF NOT EXISTS custom_reminder_time TEXT NOT NULL DEFAULT '21:00',
+  ADD COLUMN IF NOT EXISTS custom_reminder_text TEXT NOT NULL DEFAULT 'تذكير يومي: حافظ على وردك وذكرك',
+  ADD COLUMN IF NOT EXISTS timezone TEXT NOT NULL DEFAULT 'Africa/Cairo',
+  ADD COLUMN IF NOT EXISTS last_adhkar_key TEXT DEFAULT '',
+  ADD COLUMN IF NOT EXISTS last_wird_key TEXT DEFAULT '',
+  ADD COLUMN IF NOT EXISTS last_custom_key TEXT DEFAULT '';
+
 DROP POLICY IF EXISTS "Anyone can upsert own push subscription" ON public.bedaya_push_subscriptions;
-CREATE POLICY "Anyone can upsert own push subscription"
+DROP POLICY IF EXISTS "Users manage own push subscriptions" ON public.bedaya_push_subscriptions;
+CREATE POLICY "Users manage own push subscriptions"
   ON public.bedaya_push_subscriptions FOR ALL
-  TO anon, authenticated
-  USING ((auth.uid() IS NOT NULL AND auth.uid() = user_id) OR (auth.uid() IS NULL AND user_id IS NULL))
-  WITH CHECK ((auth.uid() IS NOT NULL AND auth.uid() = user_id) OR (auth.uid() IS NULL AND user_id IS NULL));
+  TO authenticated
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
 
 -- 6. Explicit Least-Privilege PostgreSQL Role Grants (fixes HTTP 403 / 42501 on PostgREST)
 GRANT USAGE ON SCHEMA public TO anon, authenticated;

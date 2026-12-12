@@ -784,15 +784,35 @@
           `;
         }).join('')}
       </div>
-      <div id="b2-bg-push-box" class="pt-2 border-t border-sandstone/70 flex flex-col gap-1.5">
+      <div id="b2-bg-push-box" class="pt-2 border-t border-sandstone/70 flex flex-col gap-2">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <span class="text-xs font-bold text-emeraldDeep">🔔 إشعارات الخلفية (حتى والتطبيق مغلق):</span>
+          <span class="text-xs font-bold text-emeraldDeep">🔔 إشعارات الخلفية (Web Push حقيقي):</span>
           <div class="flex flex-wrap gap-1.5">
-            <button id="b2-enable-bg-push" type="button" class="px-3 py-1.5 rounded-xl bg-emeraldDeep text-alabaster text-xs font-bold">🔔 تفعيل إشعارات الخلفية</button>
-            <button id="b2-btn-disable-push" type="button" class="px-3 py-1.5 rounded-xl bg-parchment border border-sandstone text-ink text-xs font-bold">🔕 إيقاف</button>
+            <button id="b2-enable-bg-push" type="button" class="px-3 py-1.5 rounded-xl bg-emeraldDeep text-alabaster text-xs font-bold">🔔 تفعيل الإشعارات</button>
+            <button id="b2-btn-test-push" type="button" class="px-3 py-1.5 rounded-xl bg-goldDark text-alabaster text-xs font-bold hidden">🧪 إشعار تجريبي</button>
+            <button id="b2-btn-disable-push" type="button" class="px-3 py-1.5 rounded-xl bg-parchment border border-sandstone text-ink text-xs font-bold hidden">🔕 إيقاف</button>
+          </div>
+        </div>
+        <div id="b2-push-iframe-warn" class="hidden p-2 rounded-xl bg-amber-500/10 border border-amber-600/30 text-[11px] text-ink space-y-1">
+          <div>⚠️ الصفحة تعمل داخل إطار (iframe مثل Google Sites)، والمتصفح يحجب طلب إذن الإشعارات وService Worker هنا.</div>
+          <button id="b2-push-open-top" type="button" class="px-2.5 py-1 rounded-lg bg-emeraldDeep text-alabaster font-bold">↗️ افتح التطبيق في صفحة مستقلة لتفعيل الإشعارات</button>
+        </div>
+        <div id="b2-push-prefs" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] bg-parchment p-2.5 rounded-xl border border-sandstone">
+          <label class="flex items-center gap-1.5 cursor-pointer"><input id="b2-pref-prayer" type="checkbox" checked class="accent-emeraldDeep" /> <span>مواقيت الصلاة</span></label>
+          <label class="flex items-center gap-1.5 cursor-pointer"><input id="b2-pref-morning" type="checkbox" checked class="accent-emeraldDeep" /> <span>أذكار الصباح</span></label>
+          <label class="flex items-center gap-1.5 cursor-pointer"><input id="b2-pref-evening" type="checkbox" checked class="accent-emeraldDeep" /> <span>أذكار المساء</span></label>
+          <label class="flex items-center gap-1.5 cursor-pointer"><input id="b2-pref-wird" type="checkbox" class="accent-emeraldDeep" /> <span>تذكير الورد اليومي (8 م)</span></label>
+          <div class="sm:col-span-2 flex flex-wrap items-center gap-1.5 pt-1 border-t border-sandstone/60">
+            <label class="flex items-center gap-1 cursor-pointer"><input id="b2-pref-custom-on" type="checkbox" class="accent-emeraldDeep" /> <span>تذكير مخصص:</span></label>
+            <input id="b2-pref-custom-time" type="time" value="21:00" class="px-1.5 py-0.5 rounded border border-sandstone bg-alabaster text-ink" />
+            <input id="b2-pref-custom-text" type="text" placeholder="نص التذكير..." value="تذكير يومي: حافظ على وردك وذكرك" class="flex-1 min-w-[140px] px-2 py-0.5 rounded border border-sandstone bg-alabaster text-ink" />
+            <button id="b2-btn-save-push-prefs" type="button" class="px-2.5 py-1 rounded-lg bg-emeraldDeep text-alabaster font-bold">💾 حفظ الإعدادات</button>
           </div>
         </div>
         <div id="b2-bg-push-status" class="text-[11px] text-stoneMuted"></div>
+        <div class="text-[10px] text-stoneMuted leading-relaxed">
+          📱 <strong>ملاحظة الأجهزة:</strong> على <strong>iPhone/iPad (iOS 16.4+)</strong> لا تعمل إشعارات الويب إلا بعد «إضافة إلى الشاشة الرئيسية». على <strong>Android</strong> قد يؤخر وضع توفير البطارية وصول الإشعارات، استثنِ Chrome من تحسين البطارية لضمان انتظامها.
+        </div>
       </div>
     `;
     card.appendChild(offsetsWrap);
@@ -813,9 +833,90 @@
       });
     });
 
+    const isEmbeddedFrame = (() => { try { return window.top !== window.self; } catch (_) { return true; } })();
+    const iframeWarn = document.getElementById('b2-push-iframe-warn');
+    if (isEmbeddedFrame && iframeWarn) {
+      iframeWarn.classList.remove('hidden');
+      document.getElementById('b2-push-open-top')?.addEventListener('click', () => {
+        window.open(location.href, '_blank', 'noopener');
+      });
+    }
+
     const pushBtn = document.getElementById('b2-enable-bg-push');
     const pushStatus = document.getElementById('b2-bg-push-status');
     const btnDisablePushRef = document.getElementById('b2-btn-disable-push');
+    const btnTestPushRef = document.getElementById('b2-btn-test-push');
+    const btnSavePrefs = document.getElementById('b2-btn-save-push-prefs');
+
+    function getPushPrefsPayload() {
+      return {
+        prayer_alerts: Boolean(document.getElementById('b2-pref-prayer')?.checked),
+        adhkar_morning: Boolean(document.getElementById('b2-pref-morning')?.checked),
+        adhkar_evening: Boolean(document.getElementById('b2-pref-evening')?.checked),
+        wird_reminder: Boolean(document.getElementById('b2-pref-wird')?.checked),
+        custom_reminder_enabled: Boolean(document.getElementById('b2-pref-custom-on')?.checked),
+        custom_reminder_time: document.getElementById('b2-pref-custom-time')?.value || '21:00',
+        custom_reminder_text: (document.getElementById('b2-pref-custom-text')?.value || '').trim() || 'تذكير يومي: حافظ على وردك وذكرك',
+        timezone: 'Africa/Cairo'
+      };
+    }
+
+    async function ensurePushJwtSession() {
+      if (!syncMgr.session?.access_token && syncMgr.cloud?.isConfigured?.()) {
+        try {
+          const anon = await syncMgr.cloud.signInAnonymously();
+          if (anon?.access_token) {
+            syncMgr.session = anon;
+            await syncMgr.db?.put?.(SyncMod.STORES.META, 'auth_session', anon).catch(() => {});
+          }
+        } catch (_) {}
+      }
+      return syncMgr.session;
+    }
+
+    async function upsertSubscriptionToDb(sub) {
+      const sess = await ensurePushJwtSession();
+      if (!sess?.access_token || !sess?.user?.id) {
+        throw new Error('يلزم جلسة مصادقة صالحة (تأكد من تفعيل Anonymous Sign-in في Supabase Auth)');
+      }
+      const jsonSub = sub.toJSON();
+      const loc = root.BedayaCore?.getState()?.location || {};
+      const prefs = getPushPrefsPayload();
+      const pushHeaders = {
+        'apikey': CFG.SUPABASE_ANON_KEY,
+        'Authorization': `Bearer ${sess.access_token}`,
+        'Content-Type': 'application/json',
+        'Prefer': 'resolution=merge-duplicates,return=representation'
+      };
+      const res = await fetch(`${CFG.SUPABASE_URL}/rest/v1/bedaya_push_subscriptions?on_conflict=endpoint`, {
+        method: 'POST',
+        headers: pushHeaders,
+        body: JSON.stringify(Object.assign({
+          endpoint: jsonSub.endpoint,
+          user_id: sess.user.id,
+          p256dh: jsonSub.keys?.p256dh || '',
+          auth: jsonSub.keys?.auth || '',
+          lat: loc.lat || 30.7251,
+          lng: loc.lng || 31.6715,
+          method: loc.method || 'egypt',
+          is_egypt: loc.isEgypt !== false,
+          prayer_offsets: root.BedayaCore?.getState()?.prayerOffsets || {},
+          enabled: true
+        }, prefs))
+      });
+      if (!res.ok) {
+        const errTxt = await res.text().catch(() => '');
+        if (res.status === 403 && errTxt.includes('42501')) {
+          if (errTxt.toLowerCase().includes('row-level security')) {
+            throw new Error('HTTP 403 (42501 RLS): سياسة RLS تمنع الحفظ — تأكد من تنفيذ schema.sql وتفعيل Anonymous Sign-in');
+          }
+          throw new Error('HTTP 403 (42501 GRANT): نقص صلاحية GRANT للجدول — نفّذ schema.sql في Supabase SQL Editor');
+        }
+        throw new Error(`HTTP ${res.status}${errTxt ? ': ' + errTxt.slice(0, 100) : ''}`);
+      }
+      return jsonSub.endpoint;
+    }
+
     async function refreshBgPushUI() {
       if (!pushBtn || !pushStatus) return;
       try {
@@ -826,18 +927,25 @@
           localStorage.setItem('bedaya_bg_push_enabled_v1', '1');
           pushBtn.textContent = '✅ إشعارات الخلفية مفعّلة';
           pushBtn.className = 'px-3 py-1.5 rounded-xl bg-emeraldDeep text-alabaster text-xs font-bold ring-2 ring-goldAntique/70';
-          pushStatus.textContent = '✅ إشعارات الخلفية مفعّلة ونشطة على هذا الجهاز (حتى والتطبيق مغلق).';
-          if (btnDisablePushRef) btnDisablePushRef.classList.remove('hidden');
+          pushStatus.textContent = '✅ الاشتراك نشط على هذا الجهاز ومربوط بقاعدة البيانات.';
+          btnDisablePushRef?.classList.remove('hidden');
+          btnTestPushRef?.classList.remove('hidden');
         } else {
-          pushBtn.textContent = '🔔 تفعيل إشعارات الخلفية';
+          pushBtn.textContent = '🔔 تفعيل الإشعارات';
           pushBtn.className = 'px-3 py-1.5 rounded-xl bg-emeraldDeep text-alabaster text-xs font-bold';
-          if (btnDisablePushRef) btnDisablePushRef.classList.add('hidden');
+          btnDisablePushRef?.classList.add('hidden');
+          btnTestPushRef?.classList.add('hidden');
         }
       } catch (_) {}
     }
     refreshBgPushUI();
+
     if (pushBtn) {
       pushBtn.addEventListener('click', async () => {
+        if (isEmbeddedFrame) {
+          pushStatus.textContent = '⚠️ افتح التطبيق في صفحة مستقلة (خارج iframe) لتفعيل الإشعارات.';
+          return;
+        }
         if (!('Notification' in window) || !('serviceWorker' in navigator)) {
           pushStatus.textContent = '⚠️ المتصفح لا يدعم إشعارات الخلفية.';
           return;
@@ -848,16 +956,16 @@
           return;
         }
         if (!CFG.VAPID_PUBLIC_KEY) {
-          pushStatus.textContent = '✓ تم تفعيل إشعارات المتصفح. (لإشعارات الخلفية والموبايل مقفول، أضف مفتاح VAPID في الإعدادات)';
+          pushStatus.textContent = '⚠️ مفتاح VAPID_PUBLIC_KEY غير مضبوط في config.js.';
           return;
         }
         try {
-          pushStatus.textContent = '⏳ جاري ربط إشعارات الخلفية...';
+          pushStatus.textContent = '⏳ جاري الاشتراك وحفظ الإعدادات...';
           let reg = await navigator.serviceWorker.getRegistration('./sw.js');
           if (!reg) reg = await navigator.serviceWorker.register('./sw.js');
           reg = await navigator.serviceWorker.ready;
           if (!reg || !reg.pushManager) {
-            pushStatus.textContent = '⚠️ المتصفح لا يدعم PushManager على هذا الوضع (على iPhone ثبّت التطبيق على الشاشة الرئيسية أولاً).';
+            pushStatus.textContent = '⚠️ PushManager غير متاح (على iPhone ثبّت التطبيق على الشاشة الرئيسية أولاً).';
             return;
           }
           const b64 = CFG.VAPID_PUBLIC_KEY.replace(/-/g, '+').replace(/_/g, '/');
@@ -868,10 +976,7 @@
             try {
               const existingKey = sub.options?.applicationServerKey ? new Uint8Array(sub.options.applicationServerKey) : null;
               const sameKey = existingKey && existingKey.length === keyArr.length && existingKey.every((v, i) => v === keyArr[i]);
-              if (!sameKey) {
-                await sub.unsubscribe();
-                sub = null;
-              }
+              if (!sameKey) { await sub.unsubscribe(); sub = null; }
             } catch (_) {
               try { await sub.unsubscribe(); } catch (__) {}
               sub = null;
@@ -880,50 +985,58 @@
           if (!sub) {
             sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyArr });
           }
-          const jsonSub = sub.toJSON();
-          const loc = root.BedayaCore?.getState()?.location || {};
-          const pushHeaders = {
-            'apikey': CFG.SUPABASE_ANON_KEY,
-            'Content-Type': 'application/json',
-            'Prefer': 'resolution=merge-duplicates'
-          };
-          const activeTok = syncMgr.session?.access_token;
-          if (activeTok) {
-            pushHeaders['Authorization'] = `Bearer ${activeTok}`;
-          } else if (CFG.SUPABASE_ANON_KEY && CFG.SUPABASE_ANON_KEY.startsWith('eyJ')) {
-            pushHeaders['Authorization'] = `Bearer ${CFG.SUPABASE_ANON_KEY}`;
-          }
-          const res = await fetch(`${CFG.SUPABASE_URL}/rest/v1/bedaya_push_subscriptions?on_conflict=endpoint`, {
-            method: 'POST',
-            headers: pushHeaders,
-            body: JSON.stringify({
-              endpoint: jsonSub.endpoint,
-              user_id: syncMgr.session?.user?.id || null,
-              p256dh: jsonSub.keys?.p256dh || '',
-              auth: jsonSub.keys?.auth || '',
-              lat: loc.lat || 30.7251,
-              lng: loc.lng || 31.6715,
-              method: loc.method || 'egypt',
-              is_egypt: loc.isEgypt !== false,
-              prayer_offsets: root.BedayaCore?.getState()?.prayerOffsets || {},
-              enabled: true
-            })
-          });
-          if (!res.ok) {
-            const errTxt = await res.text().catch(() => '');
-            if (res.status === 403 && errTxt.includes('42501')) {
-              throw new Error('HTTP 403 (42501): يلزم تنفيذ صلاحيات GRANT لجدول bedaya_push_subscriptions في Supabase SQL Editor من ملف supabase/schema.sql');
-            }
-            throw new Error(`HTTP ${res.status}${errTxt ? ': ' + errTxt.slice(0, 80) : ''}`);
-          }
+          await upsertSubscriptionToDb(sub);
           localStorage.setItem('bedaya_bg_push_enabled_v1', '1');
           await refreshBgPushUI();
         } catch (err) {
-          const reason = err?.message ? ` (${err.message})` : '';
-          pushStatus.textContent = `⚠️ تعذر ربط إشعارات الخلفية حالياً${reason}.`;
+          pushStatus.textContent = `⚠️ تعذر ربط الإشعارات: ${err?.message || err}`;
         }
       });
     }
+
+    btnSavePrefs?.addEventListener('click', async () => {
+      try {
+        const reg = await navigator.serviceWorker.getRegistration('./sw.js');
+        const sub = await reg?.pushManager?.getSubscription();
+        if (!sub) {
+          pushStatus.textContent = '⚠️ فعّل الإشعارات أولاً ثم احفظ الإعدادات.';
+          return;
+        }
+        pushStatus.textContent = '⏳ جاري حفظ تفضيلات الإشعارات...';
+        await upsertSubscriptionToDb(sub);
+        pushStatus.textContent = '✅ تم حفظ إعدادات الإشعارات في قاعدة البيانات.';
+      } catch (err) {
+        pushStatus.textContent = `⚠️ تعذر حفظ الإعدادات: ${err?.message || err}`;
+      }
+    });
+
+    btnTestPushRef?.addEventListener('click', async () => {
+      try {
+        const reg = await navigator.serviceWorker.getRegistration('./sw.js');
+        const sub = await reg?.pushManager?.getSubscription();
+        if (!sub) {
+          pushStatus.textContent = '⚠️ لا يوجد اشتراك نشط لاختباره.';
+          return;
+        }
+        pushStatus.textContent = '⏳ جاري إرسال إشعار تجريبي من الخلفية...';
+        const res = await fetch(`${CFG.SUPABASE_URL}/functions/v1/send-prayer-push`, {
+          method: 'POST',
+          headers: {
+            'apikey': CFG.SUPABASE_ANON_KEY,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ action: 'test_push', endpoint: sub.endpoint })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          throw new Error(data.error || `HTTP ${res.status}`);
+        }
+        pushStatus.textContent = '✅ تم إرسال الإشعار التجريبي من الخلفية بنجاح!';
+      } catch (err) {
+        pushStatus.textContent = `⚠️ فشل الإشعار التجريبي: ${err?.message || err}`;
+      }
+    });
+
     const btnDisablePush = document.getElementById('b2-btn-disable-push');
     if (btnDisablePush && pushStatus) {
       btnDisablePush.addEventListener('click', async () => {
@@ -934,13 +1047,15 @@
             if (sub) {
               const endpoint = sub.endpoint;
               await sub.unsubscribe();
-              if (CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY && endpoint) {
-                const headers = { 'apikey': CFG.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' };
-                const tok = syncMgr.session?.access_token;
-                if (tok) headers['Authorization'] = `Bearer ${tok}`;
+              const sess = await ensurePushJwtSession();
+              if (CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY && endpoint && sess?.access_token) {
                 await fetch(`${CFG.SUPABASE_URL}/rest/v1/bedaya_push_subscriptions?endpoint=eq.${encodeURIComponent(endpoint)}`, {
                   method: 'PATCH',
-                  headers,
+                  headers: {
+                    'apikey': CFG.SUPABASE_ANON_KEY,
+                    'Authorization': `Bearer ${sess.access_token}`,
+                    'Content-Type': 'application/json'
+                  },
                   body: JSON.stringify({ enabled: false })
                 }).catch(() => {});
               }
@@ -948,7 +1063,7 @@
           }
           localStorage.removeItem('bedaya_bg_push_enabled_v1');
           await refreshBgPushUI();
-          pushStatus.textContent = '🔕 تم إيقاف إشعارات الخلفية على هذا الجهاز.';
+          pushStatus.textContent = '🔕 تم إيقاف إشعارات الخلفية وإلغاء الاشتراك.';
         } catch (e) {
           pushStatus.textContent = `⚠️ تعذر إيقاف الاشتراك: ${e.message}`;
         }
@@ -1138,6 +1253,48 @@
       }
       updateMicBtnUI();
       renderStageOnly();
+      document.getElementById('b2-rec-open-top')?.addEventListener('click', () => {
+        window.open(location.href, '_blank', 'noopener');
+      });
+      document.getElementById('b2-copy-mic-diag')?.addEventListener('click', async () => {
+        const txt = JSON.stringify(getMicDiagnostics(), null, 2);
+        try {
+          await navigator.clipboard.writeText(txt);
+          const m = document.getElementById('b2-mic-diag-msg');
+          if (m) m.textContent = '✓ تم نسخ التقرير';
+        } catch (_) {
+          prompt('انسخ تقرير التشخيص:', txt);
+        }
+      });
+    }
+
+    let lastAlignResult = null;
+    let lastMicErrCode = '';
+    let activeMicLang = 'ar-SA';
+    let lastPermState = 'unknown';
+
+    function getMicDiagnostics() {
+      let isIframe = false;
+      try { isIframe = window.top !== window.self; } catch (_) { isIframe = true; }
+      let policyAllowed = 'unknown';
+      try {
+        if (document.permissionsPolicy?.allowsFeature) {
+          policyAllowed = String(document.permissionsPolicy.allowsFeature('microphone'));
+        } else if (document.featurePolicy?.allowsFeature) {
+          policyAllowed = String(document.featurePolicy.allowsFeature('microphone'));
+        }
+      } catch (_) {}
+      return {
+        userAgent: navigator.userAgent,
+        isIframe,
+        policyAllowsMic: policyAllowed,
+        isSecureContext: Boolean(window.isSecureContext),
+        permState: lastPermState,
+        speechRecognitionSupported: Boolean(window.SpeechRecognition || window.webkitSpeechRecognition),
+        lastErrorCode: lastMicErrCode || 'none',
+        lang: activeMicLang,
+        timestamp: new Date().toISOString()
+      };
     }
 
     function renderStageOnly() {
@@ -1149,17 +1306,46 @@
           : `<p class="text-xs text-stoneMuted">اضغط <strong>«🎲 تحدي عشوائي جديد»</strong> ليختار لك التطبيق آيات عشوائية وتبدأ التسميع.</p>`;
         return;
       }
+      const ayahNums = currentChallenge.ayahs.map(a => a.numberInSurah);
+      const rangeText = ayahNums.length > 1
+        ? `${ayahNums[0]}–${ayahNums[ayahNums.length - 1]}`
+        : `${ayahNums[0]}`;
+
+      const alignStatuses = lastAlignResult?.statuses || null;
       stage.innerHTML = `
         <div class="text-xs font-bold text-goldDark">
-          ${escapeHtml(formatDisplaySurahName(currentChallenge.surahName))} — الآيات (${currentChallenge.ayahs.map(a => a.numberInSurah).join(' - ')})
+          ${escapeHtml(formatDisplaySurahName(currentChallenge.surahName))} — الآيات <bdi dir="ltr" style="unicode-bidi:isolate">${rangeText}</bdi>
         </div>
         ${recMode === 'mic' ? `<div id="b2-rec-heard" class="text-xs ${micErrorMsg ? 'text-terracotta font-bold' : 'text-stoneMuted'}">${micErrorMsg ? escapeHtml(micErrorMsg) : (lastHeardText ? `🎙️ ما سمعه المايك: <strong class="text-ink">${escapeHtml(lastHeardText)}</strong>` : (isListening ? '🎙️ أسمعك الآن... اقرأ الآية بصوت واضح' : '🎙️ اضغط «ابدأ التسميع بالمايك» واقرأ بصوت واضح...'))}</div>` : ''}
         <div id="b2-rec-words" class="font-sacred text-xl leading-loose flex flex-wrap gap-1.5" dir="rtl">
           ${targetWords.map((w, idx) => {
-            const shown = recMode === 'mic' ? idx < matchedCount : idx < revealedSilentCount;
+            if (recMode === 'mic') {
+              const st = alignStatuses ? alignStatuses[idx] : (idx < matchedCount ? 'confirmed' : 'missing');
+              if (st === 'confirmed') {
+                return `<span class="px-1.5 py-0.5 rounded bg-emeraldDeep/15 text-emeraldDeep font-bold">✔ ${escapeHtml(w.raw)}</span>`;
+              }
+              if (st === 'uncertain') {
+                return `<span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-goldDark font-bold">⚠ ${escapeHtml(w.raw)}</span>`;
+              }
+              if (idx < matchedCount) {
+                return `<span class="px-1.5 py-0.5 rounded bg-emeraldDeep/15 text-emeraldDeep font-bold">✔ ${escapeHtml(w.raw)}</span>`;
+              }
+              return `<span class="px-1.5 py-0.5 rounded bg-sandstone/40 text-transparent select-none">${escapeHtml(w.raw)}</span>`;
+            }
+            const shown = idx < revealedSilentCount;
             return `<span class="px-1.5 py-0.5 rounded ${shown ? 'bg-emeraldDeep/15 text-emeraldDeep font-bold' : 'bg-sandstone/40 text-transparent select-none'}">${escapeHtml(w.raw)}</span>`;
           }).join('')}
         </div>
+        ${recMode === 'mic' && lastAlignResult ? `
+          <div class="p-2.5 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 ${lastAlignResult.passed ? 'bg-emeraldSoft border-emeraldMid/40 text-emeraldDeep' : 'bg-parchment border-sandstone text-ink'}">
+            <div>
+              ${lastAlignResult.passed
+                ? `🎉 <strong>نجاح التسميع!</strong> (<bdi dir="ltr">${lastAlignResult.pct}%</bdi> مؤكدة ✔)`
+                : `مؤكدة ✔: <bdi dir="ltr">${lastAlignResult.confirmedCount}</bdi> • غير مؤكدة ⚠: <bdi dir="ltr">${lastAlignResult.uncertainCount}</bdi> • ناقصة ✗: <bdi dir="ltr">${lastAlignResult.missingCount}</bdi>`}
+            </div>
+            ${!lastAlignResult.passed ? `<button id="b2-switch-silent-fast" type="button" class="px-2.5 py-1 rounded-lg bg-emeraldDeep text-alabaster font-bold">انتقل للتسميع الصامت</button>` : ''}
+          </div>
+        ` : ''}
         ${recMode === 'silent' && silentQuiz ? `
           <div class="pt-3 border-t border-sandstone space-y-2">
             <div class="text-xs font-bold text-emeraldDeep">✍️ أكمل الكلمة التالية:</div>
@@ -1173,6 +1359,12 @@
           </div>
         ` : ''}
       `;
+
+      document.getElementById('b2-switch-silent-fast')?.addEventListener('click', () => {
+        stopMic();
+        recMode = 'silent';
+        renderRecitationUI();
+      });
 
       if (recMode === 'silent' && silentQuiz) {
         stage.querySelectorAll('[data-silent-opt]').forEach(btn => {
@@ -1252,9 +1444,11 @@
 
     async function startMicListening() {
       if (!currentChallenge) { await loadNewChallenge(); }
+      lastAlignResult = null;
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SR) {
-        micErrorMsg = '⚠️ هذا المتصفح لا يدعم التعرف على الصوت؛ استخدم Google Chrome أو التسميع الصامت.';
+      if (!SR || !window.isSecureContext) {
+        lastMicErrCode = !window.isSecureContext ? 'insecure-context' : 'unsupported';
+        micErrorMsg = '⚠️ التعرف الصوتي غير مدعوم في هذا المتصفح أو السياق؛ استخدم Google Chrome أو التسميع الصامت.';
         renderStageOnly();
         return;
       }
@@ -1262,24 +1456,45 @@
         clearTimeout(recRestartTimer);
         recRestartTimer = null;
       }
-      let hwMicOk = false;
+
+      // Permission ladder
+      try {
+        if (navigator.permissions?.query) {
+          const p = await navigator.permissions.query({ name: 'microphone' });
+          lastPermState = p.state;
+        }
+      } catch (_) {}
+
       if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
         try {
           const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-          hwMicOk = true;
+          lastPermState = 'granted';
           stream.getTracks().forEach(t => t.stop());
         } catch (permErr) {
-          micErrorMsg = '⚠️ الميكروفون مقفول من إعدادات الموبايل: افتح الإعدادات ← التطبيقات ← Chrome / Chrome Beta ← الأذونات ← فعّل الميكروفون.';
+          const eName = permErr?.name || '';
+          lastMicErrCode = eName || 'getUserMedia-failed';
+          if (eName === 'NotFoundError') {
+            micErrorMsg = '⚠️ لم يتم العثور على ميكروفون متصل بهذا الجهاز.';
+          } else if (eName === 'NotReadableError') {
+            micErrorMsg = '⚠️ الميكروفون مشغول بتطبيق آخر (مثل مكالمة) — أغلقه ثم أعد المحاولة.';
+          } else {
+            lastPermState = 'denied';
+            micErrorMsg = '⚠️ تم رفض إذن الميكروفون — افتح إعدادات الموقع في المتصفح واسمح بالمايك، أو استخدم التسميع الصامت.';
+          }
           isListening = false;
           updateMicBtnUI();
           renderStageOnly();
           return;
         }
       }
+
       manualStop = false;
       isListening = true;
       micErrorMsg = '';
+      lastMicErrCode = '';
       emptyRestartCount = 0;
+      activeMicLang = 'ar-SA';
+      let accumulatedTranscript = '';
       updateMicBtnUI();
       renderStageOnly();
 
@@ -1287,66 +1502,83 @@
         if (manualStop || !isListening) return;
         let gotResultThisSession = false;
         speechRec = new SR();
-        speechRec.lang = 'ar-EG';
-        speechRec.continuous = true;
+        speechRec.lang = activeMicLang;
+        speechRec.continuous = false; // Safe on Android Chrome (avoids duplicate cumulative results)
         speechRec.interimResults = true;
+
         speechRec.onresult = ev => {
           gotResultThisSession = true;
           emptyRestartCount = 0;
           micErrorMsg = '';
-          let txt = '';
+          let chunk = '';
           for (let i = ev.resultIndex; i < ev.results.length; i++) {
-            txt += ' ' + ev.results[i][0].transcript;
+            chunk += ' ' + ev.results[i][0].transcript;
           }
-          lastHeardText = txt.trim();
-          const res = recEngine.evaluateSpokenTranscript(targetWords, lastHeardText, matchedCount);
-          if (res.matchedCount !== matchedCount) {
+          const combinedHeard = (accumulatedTranscript + ' ' + chunk).trim();
+          lastHeardText = combinedHeard;
+          for (let i = ev.resultIndex; i < ev.results.length; i++) {
+            if (ev.results[i].isFinal) {
+              accumulatedTranscript = (accumulatedTranscript + ' ' + ev.results[i][0].transcript).trim();
+            }
+          }
+          if (recEngine.alignSpokenToTarget) {
+            lastAlignResult = recEngine.alignSpokenToTarget(targetWords, lastHeardText);
+            matchedCount = lastAlignResult.confirmedCount;
+          } else {
+            const res = recEngine.evaluateSpokenTranscript(targetWords, lastHeardText, matchedCount);
             matchedCount = res.matchedCount;
           }
           renderStageOnly();
         };
+
         speechRec.onerror = ev => {
           const code = ev?.error || '';
-          const notAllowedMsg = hwMicOk
-            ? '⚠️ المايك مفتوح للموقع لكن خدمة الصوت في أندرويد/جوجل مرفوضة: افتح إعدادات الموبايل ← التطبيقات ← تطبيق Google ← الأذونات ← فعّل الميكروفون (أو استخدم التسميع الصامت بدقة 100%).'
-            : '⚠️ يرجى السماح بصلاحية الميكروفون من إعدادات الموبايل للمتصفح (الإعدادات ← التطبيقات ← Chrome Beta ← الأذونات).';
-          const fatalMap = {
-            'not-allowed': notAllowedMsg,
-            'service-not-allowed': notAllowedMsg,
-            'audio-capture': '⚠️ المايك مشغول (مثل مكالمة جارية) أو غير متاح حالياً.',
-            'network': '⚠️ يلزم اتصال إنترنت لتشغيل المايك في هذا المتصفح.'
+          lastMicErrCode = code;
+          if (code === 'language-not-supported' && activeMicLang === 'ar-SA') {
+            activeMicLang = 'ar-EG';
+            return; // onend will retry with ar-EG
+          }
+          const errMap = {
+            'no-speech': '⚠️ لم يُسمع صوت واضح — اقترب من المايك وحاول مرة أخرى.',
+            'aborted': '⏹️ تم إيقاف الاستماع.',
+            'audio-capture': '⚠️ المايك مشغول أو غير متصل — تحقق من عدم وجود مكالمة جارية.',
+            'network': '⚠️ يلزم اتصال إنترنت مستقر (وبدون VPN معطّل) لخدمة التعرف الصوتي.',
+            'not-allowed': '⚠️ تم رفض إذن المايك من المتصفح أو سياسة الصفحة — فعّل الإذن أو افتح الصفحة مستقلة.',
+            'service-not-allowed': '⚠️ خدمة التعرف الصوتي في Google/Android مرفوضة أو معطّلة على هذا الجهاز — استخدم التسميع الصامت بدقة 100%.',
+            'language-not-supported': '⚠️ اللغة العربية للتعرف الصوتي غير مدعومة على هذا الجهاز — استخدم التسميع الصامت.'
           };
-          if (fatalMap[code]) {
-            micErrorMsg = fatalMap[code];
+          micErrorMsg = errMap[code] || `⚠️ خطأ غير متوقع في المايك (${code}).`;
+          if (code !== 'no-speech') {
             stopMic();
-          } else if (code === 'no-speech') {
-            micErrorMsg = '⚠️ لم يتم سماع صوت — اقترب من المايك وحاول مرة أخرى.';
           }
         };
+
         speechRec.onend = () => {
-          if (manualStop || !isListening || micErrorMsg) {
+          if (manualStop || !isListening || (micErrorMsg && lastMicErrCode !== 'language-not-supported')) {
             isListening = false;
             updateMicBtnUI();
             renderStageOnly();
             return;
           }
-          if (!gotResultThisSession) {
+          if (!gotResultThisSession && lastMicErrCode !== 'language-not-supported') {
             emptyRestartCount += 1;
           }
-          if (emptyRestartCount >= 2) {
-            micErrorMsg = '⏹️ توقف المايك لعدم التقاط صوت واضح — اضغط بدء للتجربة مجدداً.';
+          if (emptyRestartCount >= 3) {
+            micErrorMsg = '⏹️ توقف المايك لعدم التقاط صوت — اضغط بدء أو انتقل للتسميع الصامت.';
             stopMic();
             return;
           }
           recRestartTimer = setTimeout(() => {
             recRestartTimer = null;
             if (!manualStop && isListening) launch();
-          }, 450);
+          }, 300);
         };
+
         try {
           speechRec.start();
         } catch (err) {
-          micErrorMsg = '⚠️ تعذر تشغيل المايك حالياً.';
+          lastMicErrCode = err?.name || 'start-error';
+          micErrorMsg = '⚠️ تعذر تشغيل المايك حالياً (ربما قيد التشغيل بالفعل).';
           stopMic();
         }
       };
@@ -1354,7 +1586,9 @@
     }
 
     function renderRecitationUI() {
-      const micSupported = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+      const diag = getMicDiagnostics();
+      const micBlockedByIframe = diag.isIframe || diag.policyAllowsMic === 'false';
+      const micSupported = diag.speechRecognitionSupported && diag.isSecureContext && !micBlockedByIframe;
       recBox.innerHTML = `
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -1403,17 +1637,31 @@
         </div>
 
         ${recMode === 'mic' ? `
-          <div class="p-2.5 rounded-xl bg-amber-500/10 border border-amber-600/30 text-xs text-ink">
-            ℹ️ <strong>ملحوظة مهمة:</strong> ميزة المايك تجريبية وتعتمد على متصفحك؛ قد يحدث أحياناً عدم تطابق في بعض الكلمات القرآنية. إذا واجهت صعوبة أو كنت في مكان هادئ استخدم <strong>التسميع الصامت</strong>.
+          <div class="p-2.5 rounded-xl bg-amber-500/10 border border-amber-600/30 text-xs text-ink space-y-1.5">
+            <div>🔒 <strong>ملاحظة خصوصية:</strong> قد يرسل متصفح Chrome الصوت إلى خدمة Google للتعرف عليه فقط؛ لا يخزّن موقع «بداية» أي صوت ولا يرسله لأي جهة أخرى.</div>
+            ${micBlockedByIframe ? `
+              <div class="p-2 rounded-lg bg-terracotta/10 border border-terracotta/30 font-bold text-terracotta space-y-1">
+                <div>⚠️ الصفحة تعمل داخل إطار (iframe) يمنع الميكروفون؛ افتح التسميع في صفحة كاملة:</div>
+                <button id="b2-rec-open-top" type="button" class="px-2.5 py-1 rounded-lg bg-emeraldDeep text-alabaster text-xs">↗️ افتح التسميع في صفحة كاملة</button>
+              </div>
+            ` : (!diag.speechRecognitionSupported || !diag.isSecureContext) ? `
+              <div class="text-terracotta font-bold">⚠️ متصفحك الحالي لا يدعم التعرف الصوتي؛ نوصي باستخدام Google Chrome على أندرويد أو التسميع الصامت.</div>
+            ` : ''}
+            <div class="flex flex-wrap items-center gap-2 pt-0.5">
+              <button id="b2-copy-mic-diag" type="button" class="px-2.5 py-1 rounded-lg bg-alabaster border border-sandstone text-[11px] font-bold text-ink">📋 نسخ تقرير تشخيص المايك</button>
+              <span id="b2-mic-diag-msg" class="text-[11px] text-emeraldDeep font-bold"></span>
+            </div>
           </div>
         ` : ''}
 
         <div class="flex flex-wrap gap-2">
           <button id="b2-rec-new" type="button" class="px-3 py-1.5 rounded-xl bg-goldDark text-alabaster text-xs font-bold">${recScope === 'surah' ? '🎯 ابدأ التسميع المحدد' : '🎲 تحدي عشوائي جديد'}</button>
           ${recMode === 'mic' ? `
-            <button id="b2-rec-toggle-mic" type="button" class="px-3 py-1.5 rounded-xl ${isListening ? 'bg-terracotta' : 'bg-emeraldDeep'} text-alabaster text-xs font-bold" ${!micSupported ? 'disabled' : ''}>
-              ${isListening ? '⏹ إيقاف المايك' : '🎙️ ابدأ التسميع بالمايك'}
-            </button>
+            ${micSupported ? `
+              <button id="b2-rec-toggle-mic" type="button" class="px-3 py-1.5 rounded-xl ${isListening ? 'bg-terracotta' : 'bg-emeraldDeep'} text-alabaster text-xs font-bold">
+                ${isListening ? '⏹ إيقاف المايك' : '🎙️ ابدأ التسميع بالمايك'}
+              </button>
+            ` : ''}
             <button id="b2-rec-hint" type="button" class="px-3 py-1.5 rounded-xl bg-parchment border border-sandstone text-ink text-xs font-bold">👁️ كشف كلمة</button>
           ` : `
             <button id="b2-rec-reveal-word" type="button" class="px-3 py-1.5 rounded-xl bg-emeraldDeep text-alabaster text-xs font-bold">👁️ اكشف الكلمة التالية</button>
@@ -1825,4 +2073,129 @@
   });
 
   root.BedayaV2 = { syncMgr, playLoudAlert };
+
+  // =========================================================================
+  // KNOWLEDGE BANK CONTROLLER (بنك المعلومات)
+  // =========================================================================
+  (function initKnowledgeBank() {
+    const listEl = document.getElementById('kbResultsList');
+    const pillsEl = document.getElementById('kbCategoryPills');
+    const searchEl = document.getElementById('kbSearchInput');
+    const dailyEl = document.getElementById('kbDailyText');
+    const statsEl = document.getElementById('kbStatsBar');
+    if (!listEl || !pillsEl || !searchEl) return;
+
+    let kbItems = [];
+    let activeCat = 'الكل';
+
+    function stripTashkeel(str) {
+      return String(str || '')
+        .replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, '')
+        .replace(/[\u0622\u0623\u0625\u0671]/g, 'ا')
+        .replace(/ة/g, 'ه')
+        .replace(/ى/g, 'ي')
+        .toLowerCase();
+    }
+
+    function getFavorites() {
+      const st = root.BedayaCore?.getState?.();
+      return Array.isArray(st?.knowledgeFavorites) ? st.knowledgeFavorites : [];
+    }
+
+    function toggleFavorite(id) {
+      const st = root.BedayaCore?.getState?.();
+      if (!st) return;
+      if (!Array.isArray(st.knowledgeFavorites)) st.knowledgeFavorites = [];
+      const idx = st.knowledgeFavorites.indexOf(id);
+      if (idx >= 0) st.knowledgeFavorites.splice(idx, 1);
+      else st.knowledgeFavorites.push(id);
+      root.BedayaCore.saveState();
+      renderKnowledge();
+    }
+
+    function statusBadgeClass(st) {
+      if (st === 'متفق عليه') return 'bg-emeraldSoft text-emeraldDeep border-emeraldMid/40';
+      if (st === 'مشهور') return 'bg-amber-500/15 text-goldDark border-goldAntique/40';
+      if (st === 'مختلف فيه') return 'bg-parchment text-ink border-sandstone';
+      return 'bg-terracotta/10 text-terracotta border-terracotta/30';
+    }
+
+    function renderDailyCard() {
+      if (!dailyEl || kbItems.length === 0) return;
+      const dayKey = root.BedayaCore?.getTodayKey?.() || '2026-12-12';
+      let hash = 0;
+      for (let i = 0; i < dayKey.length; i++) hash = ((hash << 5) - hash + dayKey.charCodeAt(i)) | 0;
+      const item = kbItems[Math.abs(hash) % kbItems.length];
+      dailyEl.innerHTML = `<span class="font-bold text-emeraldDeep">[${escapeHtml(item.category)}]</span> ${escapeHtml(item.text)}`;
+    }
+
+    function renderKnowledge() {
+      const favs = new Set(getFavorites());
+      const cats = ['الكل', 'عقيدة', 'قرآن وعلومه', 'سيرة', 'عبادات وطهارة', 'صحابة وتاريخ', 'أحكام وآداب', '⭐ المفضلة'];
+
+      pillsEl.innerHTML = cats.map(c => {
+        const active = c === activeCat;
+        return `<button type="button" data-kb-cat="${escapeHtml(c)}" class="px-3 py-1.5 rounded-xl border transition ${active ? 'bg-emeraldDeep text-alabaster border-emeraldDeep' : 'bg-parchment text-ink border-sandstone hover:bg-emeraldSoft'}">${escapeHtml(c)}</button>`;
+      }).join('');
+
+      pillsEl.querySelectorAll('[data-kb-cat]').forEach(btn => {
+        btn.onclick = () => { activeCat = btn.dataset.kbCat; renderKnowledge(); };
+      });
+
+      const q = stripTashkeel(searchEl.value.trim());
+      const filtered = kbItems.filter(item => {
+        if (activeCat === '⭐ المفضلة' && !favs.has(item.id)) return false;
+        if (activeCat !== 'الكل' && activeCat !== '⭐ المفضلة' && item.category !== activeCat) return false;
+        if (q && !stripTashkeel(item.text).includes(q) && !stripTashkeel(item.category).includes(q)) return false;
+        return true;
+      });
+
+      if (statsEl) {
+        statsEl.innerHTML = `المعروض: <bdi dir="ltr">${filtered.length}</bdi> من <bdi dir="ltr">${kbItems.length}</bdi> معلومة • المفضلة: <bdi dir="ltr">${favs.size}</bdi>`;
+      }
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = '<div class="p-4 rounded-xl bg-parchment border border-sandstone text-xs text-stoneMuted">لا توجد نتائج مطابقة لبحثك.</div>';
+        return;
+      }
+
+      listEl.innerHTML = filtered.map(item => {
+        const isFav = favs.has(item.id);
+        const srcTxt = (item.sources || []).map(s => s.ref).join(' • ');
+        return `
+          <div class="p-4 rounded-xl bg-parchment border border-sandstone space-y-2">
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span class="px-2 py-0.5 rounded-full bg-alabaster border border-sandstone font-bold text-emeraldDeep">${escapeHtml(item.category)}</span>
+                <span class="px-2 py-0.5 rounded-full border font-bold ${statusBadgeClass(item.status)}">${escapeHtml(item.status)}</span>
+                <span class="text-stoneMuted" dir="ltr">#${escapeHtml(item.id)}</span>
+              </div>
+              <button type="button" data-kb-fav="${escapeHtml(item.id)}" class="px-2 py-0.5 rounded-lg border text-xs font-bold ${isFav ? 'bg-goldAntique text-alabaster border-goldAntique' : 'bg-alabaster text-stoneMuted border-sandstone'}">${isFav ? '⭐ محفوظة' : '☆ حفظ'}</button>
+            </div>
+            <p class="text-sm text-ink leading-relaxed font-medium">${escapeHtml(item.text)}</p>
+            ${item.note ? `<div class="text-xs text-goldDark bg-alabaster/80 px-2.5 py-1.5 rounded-lg border border-sandstone/70">ℹ️ ${escapeHtml(item.note)}</div>` : ''}
+            ${srcTxt ? `<div class="text-[11px] text-stoneMuted">المصدر: ${escapeHtml(srcTxt)}</div>` : ''}
+          </div>
+        `;
+      }).join('');
+
+      listEl.querySelectorAll('[data-kb-fav]').forEach(btn => {
+        btn.onclick = () => toggleFavorite(btn.dataset.kbFav);
+      });
+    }
+
+    searchEl.addEventListener('input', renderKnowledge);
+
+    fetch('./knowledge.json?v=24')
+      .then(r => r.json())
+      .then(data => {
+        kbItems = Array.isArray(data) ? data : [];
+        renderDailyCard();
+        renderKnowledge();
+      })
+      .catch(() => {
+        listEl.innerHTML = '<div class="p-4 rounded-xl bg-parchment border border-sandstone text-xs text-terracotta">تعذر تحميل ملف المعلومات (knowledge.json).</div>';
+      });
+  })();
+
 }(typeof globalThis !== 'undefined' ? globalThis : this));

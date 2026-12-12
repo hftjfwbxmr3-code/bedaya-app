@@ -307,3 +307,139 @@ test('Recitation engine buildCustomChallenge returns full surah and exact ayah r
   assert.equal(partial.ayahs[0].numberInSurah, 3);
   assert.equal(partial.ayahs[3].numberInSurah, 6);
 });
+
+const fs = require('node:fs');
+const path = require('node:path');
+const analyticsEngine = require('../js/core/analytics-engine.js');
+
+test('AnalyticsEngine: empty state returns 0%, no startDayKey, and welcome message', () => {
+  const now = new Date('2026-12-12T12:00:00+02:00');
+  const res = analyticsEngine.computeAnalytics({ days: {}, adhkarCounts: {}, tasbih: { lifetimeTotal: 0 } }, now, 'Africa/Cairo');
+  assert.equal(res.startDayKey, null);
+  assert.equal(res.overallPct, 0);
+  assert.equal(res.loggedDays, 0);
+  const msg = analyticsEngine.getMessage(res);
+  assert.equal(msg.level, 'welcome');
+});
+
+test('AnalyticsEngine: partial today calculates against entered prayers only and preserves streak', () => {
+  const now = new Date('2026-12-12T12:30:00+02:00'); // Only Fajr (300) and Dhuhr (720) entered
+  const state = {
+    prayerTimesToday: { fajr: 300, dhuhr: 720, asr: 900, maghrib: 1050, isha: 1130 },
+    days: {
+      '2026-12-11': {
+        prayers: {
+          fajr: { status: 'on_time' }, dhuhr: { status: 'on_time' }, asr: { status: 'on_time' },
+          maghrib: { status: 'on_time' }, isha: { status: 'on_time' }
+        }
+      },
+      '2026-12-12': {
+        prayers: {
+          fajr: { status: 'on_time' }, dhuhr: { status: 'on_time' }, asr: { status: 'none' },
+          maghrib: { status: 'none' }, isha: { status: 'none' }
+        }
+      }
+    }
+  };
+  const res = analyticsEngine.computeAnalytics(state, now, 'Africa/Cairo');
+  assert.equal(res.today.expected, 2);
+  assert.equal(res.today.done, 2);
+  assert.equal(res.today.pct, 100);
+  assert.equal(res.today.isPartial, true);
+  assert.equal(res.overallPct, 100);
+  assert.equal(res.currentStreak, 1); // Yesterday's 5/5 streak NOT broken by partial today
+  const msg = analyticsEngine.getMessage(res);
+  assert.equal(msg.level, 'welcome'); // loggedDays = 2 (< 3)
+});
+
+test('AnalyticsEngine: 100% over 3+ days gives perfect congratulatory message with zero blame', () => {
+  const now = new Date('2026-12-12T20:00:00+02:00');
+  const fullDay = {
+    prayers: {
+      fajr: { status: 'on_time' }, dhuhr: { status: 'on_time' }, asr: { status: 'on_time' },
+      maghrib: { status: 'on_time' }, isha: { status: 'on_time' }
+    }
+  };
+  const res = analyticsEngine.computeAnalytics({
+    days: { '2026-12-10': fullDay, '2026-12-11': fullDay, '2026-12-12': fullDay }
+  }, now, 'Africa/Cairo');
+  assert.equal(res.overallPct, 100);
+  assert.equal(res.currentStreak, 3);
+  const msg = analyticsEngine.getMessage(res);
+  assert.equal(msg.level, 'perfect');
+  assert.equal(msg.tone, 'emerald');
+});
+
+test('AnalyticsEngine: weakest prayer requires >= 7 logged days and >= 15 pt gap', () => {
+  const now = new Date('2026-12-12T20:00:00+02:00');
+  const days = {};
+  for (let i = 6; i <= 12; i++) {
+    const k = `2026-12-${String(i).padStart(2, '0')}`;
+    days[k] = {
+      prayers: {
+        fajr: { status: 'on_time' }, dhuhr: { status: 'on_time' },
+        asr: { status: i <= 8 ? 'missed' : 'on_time' }, // 4/7 = 57% vs 100%
+        maghrib: { status: 'on_time' }, isha: { status: 'on_time' }
+      }
+    };
+  }
+  const res = analyticsEngine.computeAnalytics({ days }, now, 'Africa/Cairo');
+  assert.equal(res.loggedDays, 7);
+  assert.ok(res.weakest !== null);
+  assert.equal(res.weakest.id, 'asr');
+});
+
+test('AnalyticsEngine: Cairo local day key handles late-night & DST without UTC drift', () => {
+  // 2026-12-12 23:30 Cairo (UTC+2) = 21:30 UTC -> still 2026-12-12 in Cairo
+  const winterLate = new Date('2026-12-12T21:30:00Z');
+  assert.equal(analyticsEngine.toLocalDayKey(winterLate, 'Africa/Cairo'), '2026-12-12');
+  // 2026-07-15 22:30 UTC = 2026-07-16 01:30 Cairo (UTC+3 DST)
+  const summerDst = new Date('2026-07-15T22:30:00Z');
+  assert.equal(analyticsEngine.toLocalDayKey(summerDst, 'Africa/Cairo'), '2026-07-16');
+});
+
+test('AnalyticsEngine: Adhkar completed counts completed items only, unlogged days are null in chartSeries', () => {
+  const now = new Date('2026-12-12T20:00:00+02:00');
+  const fullDay = {
+    prayers: {
+      fajr: { status: 'on_time' }, dhuhr: { status: 'on_time' }, asr: { status: 'on_time' },
+      maghrib: { status: 'on_time' }, isha: { status: 'on_time' }
+    }
+  };
+  const res = analyticsEngine.computeAnalytics({
+    days: { '2026-12-10': fullDay, '2026-12-12': fullDay }, // 2026-12-11 unlogged
+    adhkarCounts: { k1: 3, k2: 2 },
+    adhkarTargets: { k1: 3, k2: 33 }
+  }, now, 'Africa/Cairo');
+  assert.equal(res.adhkarCompleted, 1);
+  assert.equal(res.adhkarRawClicks, 5);
+  const dec11 = res.chartSeries.find(c => c.dayKey === '2026-12-11');
+  assert.equal(dec11.pct, null);
+  assert.equal(dec11.status, 'unlogged');
+});
+
+test('RecitationEngine: alignSpokenToTarget marks confirmed, uncertain, and missing words accurately', () => {
+  const words = RecitationEngine.tokenizeWords('قُلْ هُوَ اللَّهُ أَحَدٌ اللَّهُ الصَّمَدُ');
+  const full = RecitationEngine.alignSpokenToTarget(words, 'قل هو الله احد الله الصمد');
+  assert.equal(full.passed, true);
+  assert.equal(full.confirmedCount, 6);
+  assert.equal(full.missingCount, 0);
+
+  const partial = RecitationEngine.alignSpokenToTarget(words, 'قل هو الله');
+  assert.equal(partial.passed, false);
+  assert.equal(partial.confirmedCount, 3);
+  assert.equal(partial.missingCount, 3);
+});
+
+test('Knowledge Bank JSON: 150 verified entries with all mandatory corrections & pending review file valid', () => {
+  const kb = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'knowledge.json'), 'utf8'));
+  const pending = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'knowledge_pending_review.json'), 'utf8'));
+  assert.equal(kb.length, 150);
+  assert.ok(pending.length >= 6);
+  const k66 = kb.find(x => x.id === 'k-066');
+  const k82 = kb.find(x => x.id === 'k-082');
+  const k45 = kb.find(x => x.id === 'k-045');
+  assert.ok(k66.text.includes('الأبواء'));
+  assert.equal(k82.status, 'مختلف فيه');
+  assert.ok(k45.text.includes('14') && k45.text.includes('11'));
+});

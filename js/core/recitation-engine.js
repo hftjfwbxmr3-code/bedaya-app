@@ -271,12 +271,108 @@
     return pickRandomChallenge(list, opts);
   }
 
+
+  function levenshtein(a, b) {
+    const m = a.length, n = b.length;
+    if (m === 0) return n;
+    if (n === 0) return m;
+    const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+    for (let i = 0; i <= m; i++) dp[i][0] = i;
+    for (let j = 0; j <= n; j++) dp[0][j] = j;
+    for (let i = 1; i <= m; i++) {
+      for (let j = 1; j <= n; j++) {
+        const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+        dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+      }
+    }
+    return dp[m][n];
+  }
+
+  /**
+   * Word-by-word alignment using LCS + Levenshtein threshold:
+   * - Short words (len <= 4): exact normalized match required for 'confirmed'
+   * - Long words (len >= 5): Levenshtein <= 1 for 'confirmed', <= 2 for 'uncertain'
+   * Never trusts browser speech confidence scores.
+   */
+  function alignSpokenToTarget(targetWords, spokenText) {
+    const target = Array.isArray(targetWords) ? targetWords : [];
+    const spoken = tokenizeWords(spokenText);
+    const T = target.length;
+    const S = spoken.length;
+
+    const classifyPair = (tw, sw) => {
+      if (!tw || !sw) return null;
+      if (tw === sw) return 'confirmed';
+      const dist = levenshtein(tw, sw);
+      if (tw.length >= 5 && dist <= 1) return 'confirmed';
+      if (tw.length >= 4 && dist <= 2) return 'uncertain';
+      if (tw.length >= 3 && sw.length >= 3 && (tw.includes(sw) || sw.includes(tw))) return 'uncertain';
+      return null;
+    };
+
+    // LCS DP table on matches (confirmed or uncertain)
+    const dp = Array.from({ length: T + 1 }, () => new Array(S + 1).fill(0));
+    for (let i = T - 1; i >= 0; i--) {
+      for (let j = S - 1; j >= 0; j--) {
+        const cls = classifyPair(target[i].norm, spoken[j].norm);
+        if (cls) {
+          dp[i][j] = (cls === 'confirmed' ? 2 : 1) + dp[i + 1][j + 1];
+        } else {
+          dp[i][j] = Math.max(dp[i + 1][j], dp[i][j + 1]);
+        }
+      }
+    }
+
+    const statuses = new Array(T).fill('missing');
+    let i = 0, j = 0;
+    while (i < T && j < S) {
+      const cls = classifyPair(target[i].norm, spoken[j].norm);
+      if (cls && dp[i][j] === (cls === 'confirmed' ? 2 : 1) + dp[i + 1][j + 1]) {
+        statuses[i] = cls;
+        i++;
+        j++;
+      } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+        i++;
+      } else {
+        j++;
+      }
+    }
+
+    let confirmedCount = 0;
+    let uncertainCount = 0;
+    let missingCount = 0;
+    let criticalMissing = 0;
+    statuses.forEach((st, idx) => {
+      if (st === 'confirmed') confirmedCount++;
+      else if (st === 'uncertain') uncertainCount++;
+      else {
+        missingCount++;
+        if (target[idx].norm.length >= 3) criticalMissing++;
+      }
+    });
+
+    const pct = T > 0 ? Math.round((confirmedCount / T) * 100) : 0;
+    const passed = T > 0 && pct >= 80 && criticalMissing === 0;
+
+    return {
+      statuses,
+      confirmedCount,
+      uncertainCount,
+      missingCount,
+      criticalMissing,
+      totalWords: T,
+      pct,
+      passed
+    };
+  }
+
   return {
     normalizeArabicQuran,
     tokenizeWords,
     pickRandomChallenge,
     buildCustomChallenge,
     evaluateSpokenTranscript,
+    alignSpokenToTarget,
     buildSilentQuizQuestion,
     buildWordStepQuiz
   };

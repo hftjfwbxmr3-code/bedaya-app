@@ -130,6 +130,7 @@
     gtag('js', new Date());
     gtag('config', 'G-79N77SPCC5');
   </script>
+  <script src="./js/core/analytics-engine.js?v=24"></script>
 </head>
 <body class="min-h-screen islamic-pattern antialiased">
   <!-- Header / Top Bar -->
@@ -201,6 +202,9 @@
       </button>
       <button type="button" role="tab" aria-selected="false" data-tab="accountability" class="tab-btn px-3.5 py-2 rounded-xl text-sm font-bold border border-transparent text-stoneMuted hover:bg-parchment transition">
         🪞 7. صراحة
+      </button>
+      <button type="button" role="tab" aria-selected="false" data-tab="knowledge" class="tab-btn px-3.5 py-2 rounded-xl text-sm font-bold border border-transparent text-stoneMuted hover:bg-parchment transition">
+        📚 8. بنك المعلومات
       </button>
     </nav>
 
@@ -729,6 +733,34 @@
             </button>
           </div>
         </div>
+      </div>
+    </section>
+
+    <!-- TAB 8: KNOWLEDGE BANK (بنك المعلومات) -->
+    <section id="tab-knowledge" class="tab-panel hidden space-y-5">
+      <div class="bg-alabaster border border-sandstone rounded-2xl p-5 md:p-6 shadow-sm space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-r-4 border-goldAntique pr-4">
+          <div>
+            <h3 class="text-xl font-bold text-emeraldDeep">📚 بنك المعلومات الإسلامية</h3>
+            <p class="text-xs md:text-sm text-stoneMuted mt-1">معلومات موثّقة ومصنّفة للمراجعة السريعة والتعلّم اليومي.</p>
+          </div>
+          <span class="px-3 py-1 rounded-full bg-parchment border border-sandstone text-xs font-bold text-goldDark">
+            📌 للتعلّم العام ولا يغني عن سؤال أهل العلم
+          </span>
+        </div>
+
+        <div id="kbDailyCard" class="p-4 rounded-2xl bg-emeraldSoft border border-emeraldMid/30 space-y-1.5">
+          <div class="text-xs font-bold text-emeraldDeep">✨ معلومة اليوم</div>
+          <div id="kbDailyText" class="text-sm text-ink leading-relaxed">جاري التحميل...</div>
+        </div>
+
+        <div class="flex flex-col sm:flex-row gap-2">
+          <input id="kbSearchInput" type="search" placeholder="ابحث في المعلومات (بدون الحاجة للتشكيل)..." class="flex-1 px-3.5 py-2 rounded-xl bg-parchment border border-sandstone text-sm focus:outline-none focus:ring-2 focus:ring-emeraldMid" />
+        </div>
+
+        <div id="kbCategoryPills" class="flex flex-wrap gap-1.5 text-xs font-bold"></div>
+        <div id="kbStatsBar" class="text-xs text-stoneMuted"></div>
+        <div id="kbResultsList" class="space-y-3"></div>
       </div>
     </section>
   </main>
@@ -1725,6 +1757,9 @@
       // =========================================================================
       const DateUtils = (function () {
         function toKey(dateObj) {
+          if (window.BedayaAnalyticsEngine?.toLocalDayKey) {
+            return window.BedayaAnalyticsEngine.toLocalDayKey(dateObj, 'Africa/Cairo');
+          }
           const y = dateObj.getFullYear();
           const m = String(dateObj.getMonth() + 1).padStart(2, '0');
           const d = String(dateObj.getDate()).padStart(2, '0');
@@ -1959,7 +1994,8 @@
             ],
             adhkarCounts: {},
             covenant: '',
-            openedDailyMsgDate: ''
+            openedDailyMsgDate: '',
+            knowledgeFavorites: []
           };
         }
 
@@ -2046,7 +2082,16 @@
             mirrorToIndexedDB(serialized);
           } catch (e) {}
         }
+        const listeners = new Set();
+        function subscribe(fn) {
+          if (typeof fn === 'function') listeners.add(fn);
+          return () => listeners.delete(fn);
+        }
+        function notifyListeners() {
+          listeners.forEach(fn => { try { fn(getState()); } catch (_) {} });
+        }
         function saveState() {
+          notifyListeners();
           if (_saveTimer) clearTimeout(_saveTimer);
           _saveTimer = setTimeout(() => { _saveTimer = null; saveStateNow(); }, 350);
         }
@@ -2101,7 +2146,7 @@
           return undoStack.length > 0;
         }
 
-        return { getTodayKey, getState, getDayRecord, saveState, replaceState, restoreFromIndexedDB, requestPersistentStorage, pushUndo, undoLast, canUndo };
+        return { getTodayKey, getState, getDayRecord, saveState, replaceState, restoreFromIndexedDB, requestPersistentStorage, pushUndo, undoLast, canUndo, subscribe, notifyListeners };
       })();
 
       // =========================================================================
@@ -2146,60 +2191,24 @@
         }
 
         function computeOverview(state) {
+          const eng = window.BedayaAnalyticsEngine;
           const todayKey = StateStore.getTodayKey();
-          const last30Keys = getLastNDates(todayKey, activeAnalyticsDays || CALENDAR_WINDOW_DAYS);
-          const smartPhase = computeSmartPhase(state);
-          const phaseMin = PHASE_TARGETS[smartPhase].minPrayers;
-
-          const perPrayer = {};
-          PRAYERS.forEach(p => { perPrayer[p.id] = { totalLogged: 0, done: 0, onTime: 0 }; });
-          const reasonCounts = {};
-          let activeDays = 0;
-          let totalDoneSlots = 0;
-          let bestStreak = 0;
-          let runningStreak = 0;
-
-          last30Keys.forEach(k => {
-            const rec = state.days[k];
-            let dayDone = 0;
-            let dayHasInput = false;
-            if (rec && rec.prayers) {
-              PRAYERS.forEach(p => {
-                const entry = rec.prayers[p.id];
-                if (!entry || entry.status === 'none') return;
-                dayHasInput = true;
-                perPrayer[p.id].totalLogged++;
-                if (entry.status === 'on_time' || entry.status === 'late') {
-                  perPrayer[p.id].done++;
-                  dayDone++;
-                  totalDoneSlots++;
-                }
-                if (entry.status === 'on_time') perPrayer[p.id].onTime++;
-                if ((entry.status === 'missed' || entry.status === 'late') && entry.reason) {
-                  reasonCounts[entry.reason] = (reasonCounts[entry.reason] || 0) + 1;
-                }
-              });
-            }
-            if (dayHasInput) activeDays++;
-            if (dayDone >= phaseMin) {
-              runningStreak++;
-              if (runningStreak > bestStreak) bestStreak = runningStreak;
-            } else {
-              runningStreak = 0;
-            }
+          const targets = {};
+          Object.values(ADHKAR_DATA || {}).forEach(list => {
+            (list || []).forEach(item => { targets[item.id] = item.target || 1; });
           });
-
-          return {
-            last30Keys,
-            smartPhase,
-            activeDays,
-            overallPct: activeDays > 0 ? Math.round((totalDoneSlots / (activeDays * PRAYERS.length)) * 100) : 0,
-            currentStreak: runningStreak,
-            bestStreak,
-            perPrayer,
-            weakest: findWeakestPrayer(perPrayer, activeDays),
-            topReason: findTopReason(reasonCounts)
-          };
+          let prayerTimesToday = null;
+          try { prayerTimesToday = PrayerEngine.computeForDateKey(todayKey); } catch (_) {}
+          const payload = Object.assign({}, state, {
+            windowDays: activeAnalyticsDays || CALENDAR_WINDOW_DAYS,
+            adhkarTargets: targets,
+            prayerTimesToday
+          });
+          const res = eng.computeAnalytics(payload, new Date(), 'Africa/Cairo');
+          res.last30Keys = res.chartSeries.map(c => c.dayKey);
+          res.activeDays = res.loggedDays;
+          res.message = eng.getMessage(res);
+          return res;
         }
 
         function findWeakestPrayer(perPrayer, activeDays) {
@@ -2571,15 +2580,16 @@
       function renderAnalytics() {
         const state = StateStore.getState();
         const ov = AnalyticsEngine.computeOverview(state);
+        const bidi = window.BedayaAnalyticsEngine?.isolateBidi || (v => String(v));
         const phaseInfo = PHASE_TARGETS[ov.smartPhase];
         document.getElementById('smartPhaseBadge').textContent = phaseInfo.title;
         document.getElementById('smartPhaseDescription').textContent = phaseInfo.nextHint;
 
         const kpiCards = [
-          { label: 'نسبة الالتزام العامة', value: `${ov.overallPct}%`, sub: `خلال ${ov.activeDays} يوم مسجل` },
-          { label: 'سلسلة الالتزام الحالية', value: `${ov.currentStreak} يوم`, sub: `أطول سلسلة: ${ov.bestStreak} يوم` },
-          { label: 'الأذكار المسجلة', value: Object.values(state.adhkarCounts).reduce((a, b) => a + b, 0), sub: 'إجمالي نقرات الأذكار' },
-          { label: 'التسبيح التراكمي', value: state.tasbih.lifetimeTotal, sub: 'تسبيحة مسجلة' }
+          { label: 'نسبة الالتزام العامة', value: bidi(`${ov.overallPct}%`), sub: `خلال ${bidi(ov.loggedDays)} يوم مسجل` },
+          { label: 'سلسلة الالتزام الحالية', value: `${bidi(ov.currentStreak)} يوم`, sub: `أطول سلسلة: ${bidi(ov.bestStreak)} يوم` },
+          { label: 'الأذكار المكتملة', value: bidi(ov.adhkarCompleted), sub: `من إجمالي ${bidi(ov.adhkarRawClicks)} ذِكر` },
+          { label: 'التسبيح التراكمي', value: bidi(ov.tasbihTotal), sub: 'تسبيحة مسجلة' }
         ];
 
         document.getElementById('kpiCardsContainer').innerHTML = kpiCards.map(c => `
@@ -2590,20 +2600,25 @@
           </div>
         `).join('');
 
-        document.getElementById('weakestPrayerBox').innerHTML = ov.weakest
-          ? (ov.overallPct >= 100 && ov.weakest.pct >= 100
-              ? `<div class="font-bold text-emeraldDeep text-base">🏆 ما شاء الله! التزامك 100% في كل الصلوات الخمس</div>
-                 <p class="text-ink leading-relaxed">أتممت الصلوات الخمس بالكامل في الأيام المسجلة. استمر على الثبات ده!</p>`
-              : ov.weakest.totalLogged === 0
-                ? `<div class="font-bold text-terracotta text-base">صلاة ${ov.weakest.name} (0% — غير مسجلة خلال ${ov.activeDays} يوم)</div>
-                   <p class="text-ink leading-relaxed">صلاة <strong>${ov.weakest.name}</strong> لسه متسجلتش في الأيام اللي فاتت. سجّل كل صلواتك الـ 5 في السجل اليومي واضبط منبه قبلها بـ 10 دقايق.</p>`
-                : `<div class="font-bold text-terracotta text-base">صلاة ${ov.weakest.name} (نسبة الالتزام: ${ov.weakest.pct}%)</div>
-                   <p class="text-ink leading-relaxed">دي أكتر صلاة واقعة منك دلوقتي مقارنة بباقي الصلوات. ركّز الأسبوع ده على إنك متسيبش صلاة <strong>${ov.weakest.name}</strong> بالذات، واضبط منبه قبلها بـ 10 دقايق.</p>`)
-          : '<p class="text-stoneMuted">ابدأ سجل صلواتك ليوم واحد على الأقل عشان النظام يكتشفلك أضعف صلاة محتاجة تركيز.</p>';
+        const msg = ov.message;
+        const weakBox = document.getElementById('weakestPrayerBox');
+        if (ov.weakest) {
+          weakBox.innerHTML = `
+            <div class="font-bold text-goldDark text-base">🎯 صلاة ${ov.weakest.name} (نسبة الالتزام: ${bidi(ov.weakest.pct + '%')})</div>
+            <p class="text-ink leading-relaxed">يوجد فارق ملحوظ في صلاة <strong>${ov.weakest.name}</strong> خلال آخر ${bidi(ov.loggedDays)} يوم مقارنة بباقي الصلوات. ركّز على ضبط منبه قبلها بـ 10 دقايق.</p>`;
+        } else if (ov.loggedDays < 7) {
+          weakBox.innerHTML = `
+            <div class="font-bold text-emeraldDeep text-base">${msg.title}</div>
+            <p class="text-ink leading-relaxed">${msg.body} <span class="text-xs text-stoneMuted">(تظهر مقارنة الصلوات بعد تسجيل 7 أيام فأكثر على الأقل)</span></p>`;
+        } else {
+          weakBox.innerHTML = `
+            <div class="font-bold text-emeraldDeep text-base">${msg.title}</div>
+            <p class="text-ink leading-relaxed">${msg.body}</p>`;
+        }
 
         document.getElementById('bottleneckBox').innerHTML = ov.topReason
-          ? `<div class="font-bold text-emeraldDeep text-base">أكتر سبب بيعطلك: "${escapeHtml(ov.topReason.reason)}" (${ov.topReason.count} مرات)</div>
-             <p class="text-ink leading-relaxed">لو حليت السبب ده لوحده، نسبة صلاتك هتنط لفوق فوراً. اعمل خطة تمنع السبب ده من قبل ما يحصل.</p>`
+          ? `<div class="font-bold text-emeraldDeep text-base">أكتر سبب بيعطلك: "${escapeHtml(ov.topReason.reason)}" (${bidi(ov.topReason.count)} مرات)</div>
+             <p class="text-ink leading-relaxed">لو حليت السبب ده لوحده، نسبة صلاتك هترتفع فوراً. اعمل خطة تمنع السبب ده من قبل ما يحصل.</p>`
           : '<p class="text-stoneMuted">مفيش أسباب تأخير متسجلة لسه. لما تختار سبب الفوات في السجل اليومي هيظهرلك هنا التحليل.</p>';
 
         renderCharts(ov);
@@ -2613,9 +2628,10 @@
         if (typeof Chart === 'undefined') return;
         const analyticsPanel = document.getElementById('tab-analytics');
         if (!analyticsPanel || analyticsPanel.classList.contains('hidden')) return;
-        const state = StateStore.getState();
-        const labels = ov.last30Keys.map(k => k.slice(5));
-        const values = ov.last30Keys.map(k => AnalyticsEngine.computeDayStats(state.days[k]).completedCount);
+
+        const series = ov.chartSeries || [];
+        const labels = series.map(pt => pt.dayKey.slice(5));
+        const values = series.map(pt => (pt.pct === null ? null : pt.pct));
 
         const trendCtx = document.getElementById('trendChart').getContext('2d');
         if (trendChartInstance) trendChartInstance.destroy();
@@ -2624,15 +2640,25 @@
           data: {
             labels,
             datasets: [{
-              label: 'عدد الصلوات (من 5)',
+              label: 'نسبة الالتزام اليومي %',
               data: values,
               borderColor: '#1B4332',
               backgroundColor: 'rgba(27, 67, 50, 0.12)',
               fill: true,
-              tension: 0.3
+              tension: 0.3,
+              spanGaps: false,
+              pointRadius: series.map(pt => pt.status === 'unlogged' ? 4 : 3),
+              pointBackgroundColor: series.map(pt => pt.isToday ? '#B08D57' : '#1B4332'),
+              segment: {
+                borderDash: ctx => (series[ctx.p1DataIndex]?.isToday ? [6, 4] : undefined)
+              }
             }]
           },
-          options: { responsive: true, maintainAspectRatio: false, scales: { y: { min: 0, max: 5, ticks: { stepSize: 1 } } } }
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: { y: { min: 0, max: 100, ticks: { stepSize: 20 } } }
+          }
         });
 
         const barCtx = document.getElementById('perPrayerChart').getContext('2d');
@@ -2643,10 +2669,7 @@
             labels: PRAYERS.map(p => p.name),
             datasets: [{
               label: 'نسبة الالتزام %',
-              data: PRAYERS.map(p => {
-                const d = ov.perPrayer[p.id];
-                return ov.activeDays > 0 ? Math.round((d.done / ov.activeDays) * 100) : 0;
-              }),
+              data: PRAYERS.map(p => ov.perPrayer[p.id]?.pct || 0),
               backgroundColor: ['#1B4332', '#2D6A4F', '#B08D57', '#40916C', '#8C6D3F'],
               borderRadius: 8
             }]
@@ -2878,24 +2901,29 @@
       function renderAccountability() {
         const state = StateStore.getState();
         const ov = AnalyticsEngine.computeOverview(state);
-        const todayStats = AnalyticsEngine.computeDayStats(StateStore.getDayRecord(StateStore.getTodayKey()));
-        const todayPct = todayStats.pct;
-        const effectivePct = Math.max(todayPct, ov.overallPct);
+        const bidi = window.BedayaAnalyticsEngine?.isolateBidi || (v => String(v));
+        const msg = ov.message;
         const banner = document.getElementById('dynamicAccountabilityBanner');
 
-        if (todayPct === 100) {
-          banner.innerHTML = `
-            <div class="font-bold text-emeraldDeep text-base">🏆 ما شاء الله! أتممت صلواتك اليوم 100% (وإجمالي الفترة ${ov.overallPct}%)</div>
-            <p class="text-sm text-ink leading-relaxed">أداء ممتاز وثابت النهارده. حافظ على القرب ده من ربنا، وخلي قلبك دايمًا معلق بالصلاة والأذكار عشان الثبات يدوم.</p>`;
-        } else if (effectivePct >= 50) {
-          banner.innerHTML = `
-            <div class="font-bold text-emeraldDeep text-base">🌿 عاش يا بطل.. مكمل صح (اليوم ${todayPct}% • الإجمالي ${ov.overallPct}%)</div>
-            <p class="text-sm text-ink leading-relaxed">إنت ماشي على الخط المظبوط. بس خلى بالك من الغرور أو التكاسل في الأيام الزحمة؛ الثبات على القليل أحسن عند ربنا من حماس يومين وبعدها توقف.</p>`;
-        } else {
-          banner.innerHTML = `
-            <div class="font-bold text-terracotta text-base">⚠️ كلام دوغري: التزامك اليوم ${todayPct}% (والإجمالي ${ov.overallPct}%)</div>
-            <p class="text-sm text-ink leading-relaxed">بلاش تضحك على نفسك بالأعذار. النسبة دي معناها إن يومك بيعدي من غير عمود الدين. مش طالبين منك تبقى مثالي في يوم وليلة، بس متنامش النهارده غير وإنت مصلي اللي فاضل من صلواتك وتبدأ صفحة نضيفة.</p>`;
-        }
+        const todayText = ov.today.expected > 0
+          ? `اليوم الجاري: ${bidi(ov.today.done)} من ${bidi(ov.today.expected)} صلاة (${bidi((ov.today.pct ?? 0) + '%')})`
+          : 'اليوم الجاري: لم يدخل وقت صلوات بعد';
+
+        const extrasHtml = (msg.extras || []).length > 0
+          ? `<ul class="text-xs text-stoneMuted space-y-1 pt-1 list-disc pr-4">${msg.extras.map(ex => `<li>${ex}</li>`).join('')}</ul>`
+          : '';
+
+        const toneCls = msg.tone === 'emerald'
+          ? 'text-emeraldDeep'
+          : 'text-goldDark';
+
+        banner.innerHTML = `
+          <div class="font-bold ${toneCls} text-base">${msg.title}</div>
+          <div class="text-xs font-bold text-ink">
+            الإجمالي: ${bidi(ov.overallPct + '%')} • ${todayText}
+          </div>
+          <p class="text-sm text-ink leading-relaxed">${msg.body}</p>
+          ${extrasHtml}`;
 
         document.getElementById('wakeUpCardsContainer').innerHTML = WAKEUP_MESSAGES.map(w => `
           <div class="p-4 rounded-2xl bg-parchment border border-sandstone space-y-2">
@@ -3896,6 +3924,25 @@
           wm.classList.add('flex');
         }
         setInterval(updateLiveCountdown, 1000);
+        const checkDayRollover = () => {
+          const freshToday = StateStore.getTodayKey();
+          if (freshToday !== activeTodayKey) {
+            activeTodayKey = freshToday;
+            PrayerEngine.clearCache();
+            renderAll();
+          }
+        };
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDayRollover(); });
+        window.addEventListener('focus', checkDayRollover);
+        setInterval(checkDayRollover, 30000);
+        if ('serviceWorker' in navigator) {
+          navigator.serviceWorker.addEventListener('message', ev => {
+            if (ev.data?.type === 'BEDAYA_NAVIGATE' && ev.data.url) {
+              const hash = String(ev.data.url).split('#')[1];
+              if (hash && typeof switchTab === 'function') switchTab(hash);
+            }
+          });
+        }
         if ('serviceWorker' in navigator && location.protocol === 'https:') {
           navigator.serviceWorker.register('sw.js').then(reg => {
             try { reg.update(); } catch (_) {}
@@ -3918,21 +3965,22 @@
           getAdhkarData: () => ADHKAR_DATA,
           pushUndo: (lbl) => StateStore.pushUndo(lbl),
           showToast: (msg) => showToast(msg),
-          getTodayKey: () => StateStore.getTodayKey()
+          getTodayKey: () => StateStore.getTodayKey(),
+          subscribe: (fn) => StateStore.subscribe(fn)
         };
       });
     })();
   </script>
 
   <!-- Bedaya v2 Modular Architecture -->
-  <script src="./js/config.js?v=23"></script>
-  <script src="./js/core/merge-engine.js?v=23"></script>
-  <script src="./js/core/quran-validator.js?v=23"></script>
-  <script src="./js/core/wird-engine.js?v=23"></script>
-  <script src="./js/core/recitation-engine.js?v=23"></script>
-  <script src="./js/core/prayer-alerts.js?v=23"></script>
-  <script src="./js/core/storage-sync.js?v=23"></script>
-  <script src="./js/data/hisn-adhkar.js?v=23"></script>
-  <script src="./js/ui/bedaya-v2-bridge.js?v=23"></script>
+  <script src="./js/config.js?v=24"></script>
+  <script src="./js/core/merge-engine.js?v=24"></script>
+  <script src="./js/core/quran-validator.js?v=24"></script>
+  <script src="./js/core/wird-engine.js?v=24"></script>
+  <script src="./js/core/recitation-engine.js?v=24"></script>
+  <script src="./js/core/prayer-alerts.js?v=24"></script>
+  <script src="./js/core/storage-sync.js?v=24"></script>
+  <script src="./js/data/hisn-adhkar.js?v=24"></script>
+  <script src="./js/ui/bedaya-v2-bridge.js?v=24"></script>
 </body>
 </html>

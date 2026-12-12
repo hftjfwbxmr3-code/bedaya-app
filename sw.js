@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bedaya-v2-core-v23';
+const CACHE_NAME = 'bedaya-v2-core-v24';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -11,7 +11,9 @@ const STATIC_ASSETS = [
   './js/core/quran-validator.js',
   './js/core/wird-engine.js',
   './js/core/recitation-engine.js',
+  './js/core/analytics-engine.js',
   './js/core/prayer-alerts.js',
+  './knowledge.json',
   './js/data/hisn-adhkar.js',
   './js/ui/bedaya-v2-bridge.js'
 ];
@@ -76,12 +78,19 @@ self.addEventListener('fetch', event => {
 
 self.addEventListener('notificationclick', event => {
   event.notification.close();
+  const targetUrl = event.notification?.data?.url || './';
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
       for (const c of list) {
-        if ('focus' in c) return c.focus();
+        if ('focus' in c) {
+          c.focus();
+          if (typeof c.postMessage === 'function') {
+            c.postMessage({ type: 'BEDAYA_NAVIGATE', url: targetUrl });
+          }
+          return c;
+        }
       }
-      if (clients.openWindow) return clients.openWindow('./');
+      if (clients.openWindow) return clients.openWindow(targetUrl);
     })
   );
 });
