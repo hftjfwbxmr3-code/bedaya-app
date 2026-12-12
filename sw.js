@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bedaya-v2-core-v18';
+const CACHE_NAME = 'bedaya-v2-core-v19';
 const STATIC_ASSETS = [
   './',
   './index.html',

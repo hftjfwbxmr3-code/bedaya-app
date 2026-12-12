@@ -815,6 +815,27 @@
 
     const pushBtn = document.getElementById('b2-enable-bg-push');
     const pushStatus = document.getElementById('b2-bg-push-status');
+    const btnDisablePushRef = document.getElementById('b2-btn-disable-push');
+    async function refreshBgPushUI() {
+      if (!pushBtn || !pushStatus) return;
+      try {
+        if (!('Notification' in window) || !('serviceWorker' in navigator)) return;
+        const reg = await navigator.serviceWorker.getRegistration('./sw.js');
+        const sub = await reg?.pushManager?.getSubscription();
+        if (sub && Notification.permission === 'granted') {
+          localStorage.setItem('bedaya_bg_push_enabled_v1', '1');
+          pushBtn.textContent = '✅ إشعارات الخلفية مفعّلة';
+          pushBtn.className = 'px-3 py-1.5 rounded-xl bg-emeraldDeep text-alabaster text-xs font-bold ring-2 ring-goldAntique/70';
+          pushStatus.textContent = '✅ إشعارات الخلفية مفعّلة ونشطة على هذا الجهاز (حتى والتطبيق مغلق).';
+          if (btnDisablePushRef) btnDisablePushRef.classList.remove('hidden');
+        } else {
+          pushBtn.textContent = '🔔 تفعيل إشعارات الخلفية';
+          pushBtn.className = 'px-3 py-1.5 rounded-xl bg-emeraldDeep text-alabaster text-xs font-bold';
+          if (btnDisablePushRef) btnDisablePushRef.classList.add('hidden');
+        }
+      } catch (_) {}
+    }
+    refreshBgPushUI();
     if (pushBtn) {
       pushBtn.addEventListener('click', async () => {
         if (!('Notification' in window) || !('serviceWorker' in navigator)) {
@@ -895,7 +916,8 @@
             }
             throw new Error(`HTTP ${res.status}${errTxt ? ': ' + errTxt.slice(0, 80) : ''}`);
           }
-          pushStatus.textContent = '✅ تم تفعيل إشعارات الخلفية بنجاح! ستصلك التنبيهات حتى والتطبيق مغلق.';
+          localStorage.setItem('bedaya_bg_push_enabled_v1', '1');
+          await refreshBgPushUI();
         } catch (err) {
           const reason = err?.message ? ` (${err.message})` : '';
           pushStatus.textContent = `⚠️ تعذر ربط إشعارات الخلفية حالياً${reason}.`;
@@ -924,6 +946,8 @@
               }
             }
           }
+          localStorage.removeItem('bedaya_bg_push_enabled_v1');
+          await refreshBgPushUI();
           pushStatus.textContent = '🔕 تم إيقاف إشعارات الخلفية على هذا الجهاز.';
         } catch (e) {
           pushStatus.textContent = `⚠️ تعذر إيقاف الاشتراك: ${e.message}`;

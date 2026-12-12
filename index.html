@@ -727,7 +727,7 @@
 
   <!-- Compact Smart Mobile Bottom Bar (Logical Order) -->
   <nav class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-alabaster border-t border-sandstone shadow-lg px-1 py-1.5 flex items-center justify-around text-[10px] font-bold" style="padding-bottom: max(0.375rem, env(safe-area-inset-bottom));" aria-label="التنقل السريع">
-    <button type="button" data-tab-mobile="daily" class="mob-tab-btn flex flex-col items-center leading-tight px-1 py-0.5 rounded text-emeraldDeep">
+    <button type="button" data-tab-mobile="daily" class="mob-tab-btn flex flex-col items-center leading-tight px-2 py-1 rounded-xl bg-emeraldDeep text-alabaster shadow-sm transition">
       <span class="text-sm">🕌</span><span>صلاتي</span>
     </button>
     <button type="button" data-tab-mobile="adhkar" class="mob-tab-btn flex flex-col items-center leading-tight px-1 py-0.5 rounded text-stoneMuted">
@@ -2907,8 +2907,9 @@
         document.querySelectorAll('.tab-btn').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === target)));
         document.querySelectorAll('.mob-tab-btn').forEach(b => {
           const active = b.dataset.tabMobile === target;
-          b.classList.toggle('text-emeraldDeep', active);
-          b.classList.toggle('text-stoneMuted', !active);
+          b.className = active
+            ? 'mob-tab-btn flex flex-col items-center leading-tight px-2 py-1 rounded-xl bg-emeraldDeep text-alabaster shadow-sm transition'
+            : 'mob-tab-btn flex flex-col items-center leading-tight px-1.5 py-1 rounded-xl text-stoneMuted transition';
         });
         document.querySelectorAll('.tab-panel').forEach(panel => {
           panel.classList.toggle('hidden', panel.id !== `tab-${target}`);
@@ -3818,14 +3819,14 @@
   </script>
 
   <!-- Bedaya v2 Modular Architecture -->
-  <script src="./js/config.js?v=18"></script>
-  <script src="./js/core/merge-engine.js?v=18"></script>
-  <script src="./js/core/quran-validator.js?v=18"></script>
-  <script src="./js/core/wird-engine.js?v=18"></script>
-  <script src="./js/core/recitation-engine.js?v=18"></script>
-  <script src="./js/core/prayer-alerts.js?v=18"></script>
-  <script src="./js/core/storage-sync.js?v=18"></script>
-  <script src="./js/data/hisn-adhkar.js?v=18"></script>
-  <script src="./js/ui/bedaya-v2-bridge.js?v=18"></script>
+  <script src="./js/config.js?v=19"></script>
+  <script src="./js/core/merge-engine.js?v=19"></script>
+  <script src="./js/core/quran-validator.js?v=19"></script>
+  <script src="./js/core/wird-engine.js?v=19"></script>
+  <script src="./js/core/recitation-engine.js?v=19"></script>
+  <script src="./js/core/prayer-alerts.js?v=19"></script>
+  <script src="./js/core/storage-sync.js?v=19"></script>
+  <script src="./js/data/hisn-adhkar.js?v=19"></script>
+  <script src="./js/ui/bedaya-v2-bridge.js?v=19"></script>
 </body>
 </html>
