@@ -119,6 +119,49 @@
     };
   }
 
+
+  const KHATMA_PLANS = {
+    easy: {
+      id: 'easy',
+      label: 'خطة هادئة (سهل)',
+      pagesPerDay: 4,
+      description: '4 صفحات يومياً (صفحة بعد كل صلاة تقريباً)'
+    },
+    medium: {
+      id: 'medium',
+      label: 'خطة شهرية (متوسط)',
+      pagesPerDay: 20,
+      description: '20 صفحة يومياً (جزء واحد — ختمة في 30 يوماً)'
+    },
+    hard: {
+      id: 'hard',
+      label: 'خطة مكثفة (صعب)',
+      pagesPerDay: 40,
+      description: '40 صفحة يومياً (جزآن — ختمة في 15 يوماً)'
+    }
+  };
+
+  function getKhatmaPlanProjection(khatma, planId, baseDate) {
+    const plan = KHATMA_PLANS[planId] || KHATMA_PLANS.easy;
+    const prog = getKhatmaProgress(khatma);
+    const daysLeft = prog.completed
+      ? 0
+      : Math.ceil(prog.remainingPages / plan.pagesPerDay);
+
+    const ref = baseDate ? new Date(baseDate.getTime()) : new Date();
+    ref.setDate(ref.getDate() + daysLeft);
+    const y = ref.getFullYear();
+    const m = String(ref.getMonth() + 1).padStart(2, '0');
+    const d = String(ref.getDate()).padStart(2, '0');
+
+    return {
+      plan,
+      remainingPages: prog.remainingPages,
+      estimatedDaysLeft: daysLeft,
+      estimatedFinishDateKey: `${y}-${m}-${d}`
+    };
+  }
+
   return {
     TOTAL_PAGES,
     TOTAL_JUZ,
@@ -131,6 +174,8 @@
     getKhatmaProgress,
     markSurahCompleted,
     isSurahCompleted,
-    resetQuranProgress
+    resetQuranProgress,
+    KHATMA_PLANS,
+    getKhatmaPlanProjection
   };
 }));

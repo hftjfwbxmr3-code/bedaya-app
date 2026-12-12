@@ -78,3 +78,28 @@ DROP TRIGGER IF EXISTS trg_bedaya_user_state_updated ON public.bedaya_user_state
 CREATE TRIGGER trg_bedaya_user_state_updated
   BEFORE UPDATE ON public.bedaya_user_state
   FOR EACH ROW EXECUTE FUNCTION public.bedaya_touch_updated_at();
+
+-- 5. Web Push Subscriptions Table (for background prayer alerts when app is closed)
+CREATE TABLE IF NOT EXISTS public.bedaya_push_subscriptions (
+  endpoint TEXT PRIMARY KEY,
+  user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  lat DOUBLE PRECISION NOT NULL DEFAULT 30.7251,
+  lng DOUBLE PRECISION NOT NULL DEFAULT 31.6715,
+  method TEXT NOT NULL DEFAULT 'egypt',
+  is_egypt BOOLEAN NOT NULL DEFAULT TRUE,
+  prayer_offsets JSONB NOT NULL DEFAULT '{"fajr":0,"dhuhr":0,"asr":0,"maghrib":0,"isha":0}'::jsonb,
+  pre_alert_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  last_notified_key TEXT DEFAULT '',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE public.bedaya_push_subscriptions ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Anyone can upsert own push subscription" ON public.bedaya_push_subscriptions;
+CREATE POLICY "Anyone can upsert own push subscription"
+  ON public.bedaya_push_subscriptions FOR ALL
+  USING (auth.uid() = user_id OR user_id IS NULL)
+  WITH CHECK (auth.uid() = user_id OR user_id IS NULL);

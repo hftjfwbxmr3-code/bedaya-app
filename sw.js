@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bedaya-v2-core-v6';
+const CACHE_NAME = 'bedaya-v2-core-v8';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -10,7 +10,9 @@ const STATIC_ASSETS = [
   './js/core/storage-sync.js',
   './js/core/quran-validator.js',
   './js/core/wird-engine.js',
+  './js/core/recitation-engine.js',
   './js/core/prayer-alerts.js',
+  './js/data/hisn-adhkar.js',
   './js/ui/bedaya-v2-bridge.js'
 ];
 
@@ -80,6 +82,37 @@ self.addEventListener('notificationclick', event => {
         if ('focus' in c) return c.focus();
       }
       if (clients.openWindow) return clients.openWindow('./');
+    })
+  );
+});
+
+self.addEventListener('push', event => {
+  let payload = {
+    title: '🕌 تطبيق بداية',
+    body: 'حان الآن موعد الصلاة — تقبّل الله طاعتك',
+    url: './'
+  };
+  try {
+    if (event.data) {
+      const parsed = event.data.json();
+      payload = Object.assign(payload, parsed || {});
+    }
+  } catch (err) {
+    try {
+      if (event.data) payload.body = event.data.text();
+    } catch (_) {}
+  }
+
+  event.waitUntil(
+    self.registration.showNotification(payload.title, {
+      body: payload.body,
+      icon: './logo-192.png',
+      badge: './logo-192.png',
+      dir: 'rtl',
+      lang: 'ar',
+      tag: 'bedaya-prayer-push',
+      renotify: true,
+      data: { url: payload.url || './' }
     })
   );
 });

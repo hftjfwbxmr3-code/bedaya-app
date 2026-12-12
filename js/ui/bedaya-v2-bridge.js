@@ -44,6 +44,13 @@
       .replace(/'/g, '&#39;');
   }
 
+  function formatDisplaySurahName(name) {
+    return String(name ?? '')
+      .replace(/\u0671/g, 'ا')
+      .replace(/[\u0670\u06D6-\u06ED]/g, '')
+      .trim();
+  }
+
   function getAudioCtx() {
     const AudioCtx = root.AudioContext || root.webkitAudioContext;
     if (!AudioCtx) return null;
@@ -145,7 +152,32 @@
     pill.textContent = '💾 حفظ محلي';
     pill.addEventListener('click', openSyncBackupModal);
 
+    const shareBtn = document.createElement('button');
+    shareBtn.id = 'bedaya-share-btn';
+    shareBtn.type = 'button';
+    shareBtn.title = 'مشاركة رابط تطبيق بداية';
+    shareBtn.className = 'px-2.5 py-1.5 rounded-xl text-xs font-bold border bg-white/15 border-white/25 text-white cursor-pointer shrink-0 hover:bg-white/25 transition';
+    shareBtn.textContent = '📤 مشاركة';
+    shareBtn.addEventListener('click', async () => {
+      const shareData = {
+        title: 'تطبيق بداية — Bedaya',
+        text: 'عملت تطبيق «بداية» لمتابعة الصلوات والأذكار والقرآن في مكان واحد:',
+        url: location.href.split('#')[0]
+      };
+      try {
+        if (navigator.share) {
+          await navigator.share(shareData);
+          return;
+        }
+      } catch (_) {}
+      try {
+        await navigator.clipboard.writeText(shareData.url);
+        if (root.BedayaCore?.showToast) root.BedayaCore.showToast('✓ تم نسخ رابط التطبيق للمشاركة');
+      } catch (_) {}
+    });
+
     if (targetRow) {
+      targetRow.appendChild(shareBtn);
       targetRow.appendChild(pill);
     } else {
       const wrap = document.createElement('div');
@@ -162,31 +194,31 @@
       modal.id = 'bedaya-v2-sync-modal';
       modal.className = 'fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4';
       modal.innerHTML = `
-        <div class="bg-[#F7F3EA] text-[#1F2937] rounded-2xl max-w-lg w-full p-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto" dir="rtl">
-          <div class="flex items-center justify-between border-b border-amber-900/15 pb-3">
-            <h3 class="text-lg font-extrabold text-[#1B4332]">☁️ الحساب والمزامنة والنسخ الاحتياطي</h3>
+        <div class="bg-parchment text-ink border border-sandstone rounded-2xl max-w-lg w-full p-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto" dir="rtl">
+          <div class="flex items-center justify-between border-b border-sandstone pb-3">
+            <h3 class="text-lg font-extrabold text-emeraldDeep">☁️ الحساب والمزامنة والنسخ الاحتياطي</h3>
             <button type="button" id="b2-close-sync-modal" class="px-2.5 py-1 rounded-lg bg-black/10 font-bold">✕</button>
           </div>
-          <div id="b2-sync-status-box" class="p-3 rounded-xl bg-white/80 border border-amber-900/10 text-sm space-y-1"></div>
-          <div class="p-3.5 rounded-xl bg-white/90 border border-amber-900/15 space-y-2.5">
-            <div class="font-extrabold text-sm text-[#1B4332]">حفظ تقدمك على السحابة (لفتحه من أي موبايل تاني)</div>
-            <p class="text-xs text-stone-600 leading-relaxed">
+          <div id="b2-sync-status-box" class="p-3 rounded-xl bg-alabaster border border-sandstone text-sm space-y-1"></div>
+          <div class="p-3.5 rounded-xl bg-alabaster border border-sandstone space-y-2.5">
+            <div class="font-extrabold text-sm text-emeraldDeep">حفظ تقدمك على السحابة (لفتحه من أي موبايل تاني)</div>
+            <p class="text-xs text-stoneMuted leading-relaxed">
               تقدمك بيتحفظ تلقائيًا كزائر على جهازك بدون تسجيل. لو حابب تربطه بحساب دائم:
               اكتب <strong>أي إيميل حقيقي ليك</strong> واختر <strong>كلمة مرور جديدة خاصة بتطبيق بداية</strong> (6 أحرف فأكثر).
             </p>
-            <input id="b2-auth-email" type="email" placeholder="البريد الإلكتروني (مثال: name@gmail.com)" class="w-full px-3 py-2 rounded-lg border text-sm bg-white" />
-            <input id="b2-auth-pass" type="password" placeholder="كلمة مرور جديدة للتطبيق (6 أحرف فأكثر)" class="w-full px-3 py-2 rounded-lg border text-sm bg-white" />
+            <input id="b2-auth-email" type="email" placeholder="البريد الإلكتروني (مثال: name@gmail.com)" class="w-full px-3 py-2 rounded-lg border border-sandstone text-sm bg-alabaster text-ink" />
+            <input id="b2-auth-pass" type="password" placeholder="كلمة مرور جديدة للتطبيق (6 أحرف فأكثر)" class="w-full px-3 py-2 rounded-lg border border-sandstone text-sm bg-alabaster text-ink" />
             <div class="flex flex-wrap gap-2">
-              <button id="b2-btn-link" type="button" class="px-3 py-2 rounded-lg bg-[#1B4332] text-white text-xs font-bold">🆕 إنشاء حساب جديد وحفظ تقدمي</button>
+              <button id="b2-btn-link" type="button" class="px-3 py-2 rounded-lg bg-emeraldDeep text-alabaster text-xs font-bold">🆕 إنشاء حساب جديد وحفظ تقدمي</button>
               <button id="b2-btn-signin" type="button" class="px-3 py-2 rounded-lg bg-amber-700 text-white text-xs font-bold">🔑 تسجيل الدخول (عندي حساب)</button>
               <button id="b2-btn-sync-now" type="button" class="px-3 py-2 rounded-lg bg-emerald-700 text-white text-xs font-bold">🔄 مزامنة الآن</button>
             </div>
             <div id="b2-auth-msg" class="text-xs font-bold"></div>
           </div>
-          <div class="p-3 rounded-xl bg-white/80 border border-amber-900/10 space-y-2">
-            <div class="font-bold text-sm text-[#1B4332]">النسخ الاحتياطي اليدوي (JSON + Checksum)</div>
+          <div class="p-3 rounded-xl bg-alabaster border border-sandstone space-y-2">
+            <div class="font-bold text-sm text-emeraldDeep">النسخ الاحتياطي اليدوي (JSON + Checksum)</div>
             <div class="flex flex-wrap gap-2">
-              <button id="b2-btn-export" type="button" class="px-3 py-2 rounded-lg bg-[#1B4332] text-white text-xs font-bold">⬇️ تصدير نسخة احتياطية</button>
+              <button id="b2-btn-export" type="button" class="px-3 py-2 rounded-lg bg-emeraldDeep text-alabaster text-xs font-bold">⬇️ تصدير نسخة احتياطية</button>
               <label class="px-3 py-2 rounded-lg bg-stone-700 text-white text-xs font-bold cursor-pointer">
                 ⬆️ استيراد / دمج نسخة
                 <input id="b2-file-import" type="file" accept=".json,application/json" class="hidden" />
@@ -299,14 +331,14 @@
 
     const toolbar = document.createElement('div');
     toolbar.id = 'b2-adhkar-toolbar';
-    toolbar.className = 'p-3 rounded-2xl bg-white/80 border border-amber-900/10 shadow-sm flex flex-wrap items-center justify-between gap-2';
+    toolbar.className = 'p-3 rounded-2xl bg-alabaster border border-sandstone shadow-sm flex flex-wrap items-center justify-between gap-2';
     toolbar.innerHTML = `
       <input id="b2-adhkar-search" type="search" placeholder="🔍 ابحث في الأذكار..."
-        class="flex-1 min-w-[180px] px-3 py-2 rounded-xl border border-amber-900/15 bg-white text-sm" />
+        class="flex-1 min-w-[180px] px-3 py-2 rounded-xl border border-sandstone bg-alabaster text-ink text-sm" />
       <div class="flex items-center gap-1.5 shrink-0">
-        <button id="b2-adhkar-font-dec" type="button" class="px-3 py-1.5 rounded-lg bg-stone-200 font-bold text-xs shrink-0">أ-</button>
-        <button id="b2-adhkar-font-rst" type="button" class="px-3 py-1.5 rounded-lg bg-stone-200 font-bold text-xs shrink-0">أ</button>
-        <button id="b2-adhkar-font-inc" type="button" class="px-3 py-1.5 rounded-lg bg-stone-200 font-bold text-xs shrink-0">أ+</button>
+        <button id="b2-adhkar-font-dec" type="button" class="px-3 py-1.5 rounded-lg bg-parchment border border-sandstone text-ink font-bold text-xs shrink-0">أ-</button>
+        <button id="b2-adhkar-font-rst" type="button" class="px-3 py-1.5 rounded-lg bg-parchment border border-sandstone text-ink font-bold text-xs shrink-0">أ</button>
+        <button id="b2-adhkar-font-inc" type="button" class="px-3 py-1.5 rounded-lg bg-parchment border border-sandstone text-ink font-bold text-xs shrink-0">أ+</button>
       </div>
     `;
     tab.prepend(toolbar);
@@ -324,11 +356,56 @@
       const q = e.target.value.trim();
       const cards = tab.querySelectorAll('[data-dhikr-card], .rounded-2xl');
       cards.forEach(c => {
-        if (c.id === 'b2-adhkar-toolbar') return;
+        if (c.id === 'b2-adhkar-toolbar' || c.id === 'b2-hisn-box') return;
         const txt = c.textContent || '';
         c.style.display = (!q || txt.includes(q)) ? '' : 'none';
       });
     });
+
+    // Mount Hisn al-Muslim 35-Chapter Library (lazy DOM: renders only selected chapter for zero lag)
+    const chapters = root.HISN_ADHKAR_CHAPTERS;
+    if (Array.isArray(chapters) && chapters.length && !document.getElementById('b2-hisn-box')) {
+      const hisnBox = document.createElement('div');
+      hisnBox.id = 'b2-hisn-box';
+      hisnBox.className = 'p-4 rounded-2xl bg-alabaster border border-sandstone shadow-sm space-y-3 mt-4';
+      hisnBox.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="font-extrabold text-emeraldDeep text-base">📚 حصن المسلم الشامل (${chapters.length} بابًا بالتشكيل والتخريج)</h3>
+            <p class="text-xs text-stoneMuted">اختر الباب لعرض جميع أذكاره وأدعيته كاملة دون نقصان</p>
+          </div>
+          <select id="b2-hisn-chapter-select" class="px-3 py-2 rounded-xl border border-sandstone bg-parchment text-ink text-xs font-bold max-w-full">
+            ${chapters.map((ch, idx) => `<option value="${ch.id}">${idx + 1}. ${escapeHtml(ch.title)}</option>`).join('')}
+          </select>
+        </div>
+        <div id="b2-hisn-items" class="space-y-2.5"></div>
+      `;
+      tab.appendChild(hisnBox);
+
+      const renderChapter = (chId) => {
+        const ch = chapters.find(c => c.id === chId) || chapters[0];
+        const listEl = document.getElementById('b2-hisn-items');
+        if (!listEl || !ch) return;
+        listEl.innerHTML = ch.items.map((item, idx) => {
+          const repLabel = item.target === 1 ? 'مرة واحدة' : item.target === 3 ? 'ثلاث مرات' : `${item.target} مرة`;
+          return `
+            <div class="p-3.5 rounded-xl bg-parchment border border-sandstone space-y-2">
+              <div class="flex items-center justify-between gap-2 text-xs">
+                <span class="font-bold text-emeraldDeep">${idx + 1}. ${escapeHtml(ch.title)}</span>
+                <span class="px-2 py-0.5 rounded-full bg-emeraldDeep/10 text-emeraldDeep font-bold">${repLabel}</span>
+              </div>
+              <p class="adhkar-text font-sacred text-base leading-loose text-ink" style="font-size:${adhkarFontScale}%" dir="rtl">${escapeHtml(item.text)}</p>
+              <div class="text-[11px] text-stoneMuted font-semibold">📖 ${escapeHtml(item.source)}</div>
+            </div>
+          `;
+        }).join('');
+      };
+
+      const sel = document.getElementById('b2-hisn-chapter-select');
+      sel.addEventListener('change', () => renderChapter(sel.value));
+      renderChapter(chapters[0].id);
+    }
+
   }
 
   function enhancePrayerAlertsTab() {
@@ -337,17 +414,17 @@
 
     const card = document.createElement('div');
     card.id = 'b2-iqama-card';
-    card.className = 'p-4 rounded-2xl bg-white/85 border border-amber-900/15 shadow-sm space-y-3';
+    card.className = 'p-4 rounded-2xl bg-alabaster border border-sandstone shadow-sm space-y-3';
     card.innerHTML = `
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 class="font-extrabold text-[#1B4332] text-base">🕌 تنبيهات الأذان والإقامة (صوت واضح ومرتفع)</h3>
-          <p id="b2-iqama-live-status" class="text-xs text-stone-600 mt-0.5">حدد مدة الإقامة لكل صلاة، وجرّب صوت الأذان والإقامة مباشرة.</p>
+          <h3 class="font-extrabold text-emeraldDeep text-base">🕌 تنبيهات الأذان والإقامة (صوت واضح ومرتفع)</h3>
+          <p id="b2-iqama-live-status" class="text-xs text-stoneMuted mt-0.5">حدد مدة الإقامة لكل صلاة، وجرّب صوت الأذان والإقامة مباشرة.</p>
         </div>
         <div class="flex flex-wrap gap-2">
-          <button id="b2-test-adhan" type="button" class="px-3 py-1.5 rounded-xl bg-[#1B4332] text-white text-xs font-bold">🔊 تشغيل الأذان</button>
+          <button id="b2-test-adhan" type="button" class="px-3 py-1.5 rounded-xl bg-emeraldDeep text-alabaster text-xs font-bold">🔊 تشغيل الأذان</button>
           <button id="b2-test-iqama" type="button" class="px-3 py-1.5 rounded-xl bg-amber-700 text-white text-xs font-bold">🔔 أذان الإقامة</button>
-          <button id="b2-stop-adhan" type="button" class="px-3 py-1.5 rounded-xl bg-stone-200 text-stone-800 text-xs font-bold">⏹ إيقاف الصوت</button>
+          <button id="b2-stop-adhan" type="button" class="px-3 py-1.5 rounded-xl bg-parchment border border-sandstone text-ink text-xs font-bold">⏹ إيقاف الصوت</button>
         </div>
       </div>
       <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
@@ -355,18 +432,18 @@
           const [id, name] = item.split(':');
           const def = PrayerMod.DEFAULT_IQAMA_MINUTES[id];
           return `
-            <div class="p-2 rounded-xl bg-[#F7F3EA] border border-amber-900/10 space-y-1">
-              <div class="font-bold text-[#1B4332]">${name}</div>
+            <div class="p-2 rounded-xl bg-parchment border border-sandstone text-ink space-y-1">
+              <div class="font-bold text-emeraldDeep">${name}</div>
               <label class="flex items-center justify-between gap-1">
                 <span>الإقامة (د):</span>
-                <input data-iqama-offset="${id}" type="number" min="1" max="60" value="${def}" class="w-14 px-1.5 py-0.5 rounded border bg-white text-center" />
+                <input data-iqama-offset="${id}" type="number" min="1" max="60" value="${def}" class="w-14 px-1.5 py-0.5 rounded border border-sandstone bg-alabaster text-ink text-center" />
               </label>
             </div>
           `;
         }).join('')}
       </div>
-      <details class="text-xs text-stone-600 bg-amber-50/80 p-2.5 rounded-xl border border-amber-900/10">
-        <summary class="font-bold cursor-pointer text-amber-900">ℹ️ قيود تنبيهات الويب</summary>
+      <details class="text-xs text-stoneMuted bg-parchment p-2.5 rounded-xl border border-sandstone text-stoneMuted">
+        <summary class="font-bold cursor-pointer text-goldDark">ℹ️ قيود تنبيهات الويب</summary>
         <ul class="list-disc pr-5 mt-1.5 space-y-1">
           <li>الأذان والإقامة يعملان بصوت واضح أثناء فتح الموقع أو وجوده في تبويب نشط.</li>
           <li>على iPhone يجب تثبيت الموقع على الشاشة الرئيسية (Add to Home Screen) لتعمل الإشعارات، وقد يؤخر وضع توفير الطاقة المؤقتات الخلفية.</li>
@@ -378,6 +455,100 @@
     document.getElementById('b2-test-adhan').onclick = () => playLoudAlert('adhan');
     document.getElementById('b2-test-iqama').onclick = () => playLoudAlert('iqama');
     document.getElementById('b2-stop-adhan').onclick = () => stopLoudAlert();
+
+    // Inject Prayer Minute Offsets & Background Push inside b2-iqama-card
+    const offsetsWrap = document.createElement('div');
+    offsetsWrap.className = 'pt-2 border-t border-sandstone space-y-2';
+    const coreState = root.BedayaCore?.getState ? root.BedayaCore.getState() : null;
+    const currentOffs = coreState?.prayerOffsets || { fajr: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0 };
+    offsetsWrap.innerHTML = `
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span class="text-xs font-bold text-emeraldDeep">⏱️ ضبط فرق الدقائق عن المسجد (+ / - دقيقة):</span>
+        <button id="b2-enable-bg-push" type="button" class="px-3 py-1 rounded-xl bg-emeraldDeep text-alabaster text-xs font-bold">🔔 تفعيل إشعارات الخلفية</button>
+      </div>
+      <div id="b2-bg-push-status" class="text-[11px] text-stoneMuted"></div>
+      <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+        ${['fajr:الفجر', 'dhuhr:الظهر', 'asr:العصر', 'maghrib:المغرب', 'isha:العشاء'].map(item => {
+          const [id, name] = item.split(':');
+          const val = Number(currentOffs[id] || 0);
+          return `
+            <label class="flex items-center justify-between gap-1 p-2 rounded-xl bg-parchment border border-sandstone">
+              <span class="font-bold text-ink">${name}</span>
+              <input data-prayer-min-offset="${id}" type="number" min="-15" max="15" value="${val}" class="w-12 px-1 py-0.5 rounded border border-sandstone bg-alabaster text-ink text-center" />
+            </label>
+          `;
+        }).join('')}
+      </div>
+    `;
+    card.appendChild(offsetsWrap);
+
+    offsetsWrap.querySelectorAll('[data-prayer-min-offset]').forEach(inp => {
+      inp.addEventListener('change', () => {
+        const pid = inp.dataset.prayerMinOffset;
+        const val = Math.max(-15, Math.min(15, parseInt(inp.value || '0', 10) || 0));
+        inp.value = val;
+        if (root.BedayaCore?.getState) {
+          const st = root.BedayaCore.getState();
+          st.prayerOffsets = Object.assign({ fajr: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0 }, st.prayerOffsets || {});
+          st.prayerOffsets[pid] = val;
+          root.BedayaCore.saveState();
+          root.BedayaCore.renderAll();
+          root.BedayaCore.showToast('✓ تم تحديث فرق الدقائق في المواقيت');
+        }
+      });
+    });
+
+    const pushBtn = document.getElementById('b2-enable-bg-push');
+    const pushStatus = document.getElementById('b2-bg-push-status');
+    if (pushBtn) {
+      pushBtn.addEventListener('click', async () => {
+        if (!('Notification' in window) || !('serviceWorker' in navigator)) {
+          pushStatus.textContent = '⚠️ المتصفح لا يدعم إشعارات الخلفية.';
+          return;
+        }
+        const perm = await Notification.requestPermission();
+        if (perm !== 'granted') {
+          pushStatus.textContent = '⚠️ يرجى السماح بالإشعارات من إعدادات المتصفح.';
+          return;
+        }
+        if (!CFG.VAPID_PUBLIC_KEY) {
+          pushStatus.textContent = '✓ تم تفعيل إشعارات المتصفح. (لإشعارات الخلفية والموبايل مقفول، أضف مفتاح VAPID في الإعدادات)';
+          return;
+        }
+        try {
+          const reg = await navigator.serviceWorker.ready;
+          const b64 = CFG.VAPID_PUBLIC_KEY.replace(/-/g, '+').replace(/_/g, '/');
+          const raw = atob(b64 + '='.repeat((4 - b64.length % 4) % 4));
+          const keyArr = new Uint8Array([...raw].map(c => c.charCodeAt(0)));
+          const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyArr });
+          const jsonSub = sub.toJSON();
+          const loc = root.BedayaCore?.getState()?.location || {};
+          await fetch(`${CFG.SUPABASE_URL}/rest/v1/bedaya_push_subscriptions`, {
+            method: 'POST',
+            headers: {
+              'apikey': CFG.SUPABASE_ANON_KEY,
+              'Authorization': `Bearer ${CFG.SUPABASE_ANON_KEY}`,
+              'Content-Type': 'application/json',
+              'Prefer': 'resolution=merge-duplicates'
+            },
+            body: JSON.stringify({
+              endpoint: jsonSub.endpoint,
+              p256dh: jsonSub.keys?.p256dh || '',
+              auth: jsonSub.keys?.auth || '',
+              lat: loc.lat || 30.7251,
+              lng: loc.lng || 31.6715,
+              method: loc.method || 'egypt',
+              is_egypt: loc.isEgypt !== false,
+              prayer_offsets: root.BedayaCore?.getState()?.prayerOffsets || {},
+              enabled: true
+            })
+          });
+          pushStatus.textContent = '✅ تم تفعيل إشعارات الخلفية بنجاح! ستصلك التنبيهات حتى والتطبيق مغلق.';
+        } catch (err) {
+          pushStatus.textContent = '⚠️ تعذر ربط إشعارات الخلفية حالياً.';
+        }
+      });
+    }
 
     // Hook existing header "تجربة الصوت" button to loud alert too
     const hdrSound = document.getElementById('btnTestSound');
@@ -394,31 +565,36 @@
     section.id = 'b2-mushaf-section';
     section.className = 'space-y-4';
     section.innerHTML = `
-      <div class="p-4 rounded-2xl bg-white/85 border border-amber-900/15 shadow-sm space-y-3">
+      <div id="b2-spiritual-subnav" class="grid grid-cols-3 gap-2 p-1.5 rounded-2xl bg-alabaster border border-sandstone shadow-sm">
+        <button type="button" data-sp-view="mushaf" class="px-2.5 py-2 rounded-xl text-xs font-extrabold bg-emeraldDeep text-alabaster transition">📖 المصحف</button>
+        <button type="button" data-sp-view="khatma" class="px-2.5 py-2 rounded-xl text-xs font-extrabold bg-parchment text-ink border border-sandstone transition">🗓️ خطط الختمة</button>
+        <button type="button" data-sp-view="recitation" class="px-2.5 py-2 rounded-xl text-xs font-extrabold bg-parchment text-ink border border-sandstone transition">🎯 التسميع</button>
+      </div>
+      <div id="b2-mushaf-card" class="p-4 rounded-2xl bg-alabaster border border-sandstone shadow-sm space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h3 class="font-extrabold text-[#1B4332] text-lg">📖 المصحف الشريف والورد والختمات</h3>
+          <h3 class="font-extrabold text-emeraldDeep text-lg">📖 المصحف الشريف والورد والختمات</h3>
           <div class="flex flex-wrap gap-2">
-            <button id="b2-load-mushaf" type="button" class="px-3 py-1.5 rounded-xl bg-[#1B4332] text-white text-xs font-bold">تحميل / فتح المصحف</button>
+            <button id="b2-load-mushaf" type="button" class="px-3 py-1.5 rounded-xl bg-emeraldDeep text-alabaster text-xs font-bold">تحميل / فتح المصحف</button>
             <button id="b2-continue-read" type="button" class="px-3 py-1.5 rounded-xl bg-amber-700 text-white text-xs font-bold">استكمال من آخر موضع</button>
           </div>
         </div>
-        <div id="b2-wird-summary" class="p-3 rounded-xl bg-[#F7F3EA] border border-amber-900/10 text-xs flex flex-wrap items-center justify-between gap-2"></div>
-        <div id="b2-mushaf-status" class="text-xs font-semibold text-stone-600"></div>
+        <div id="b2-wird-summary" class="p-3 rounded-xl bg-parchment border border-sandstone text-ink text-xs flex flex-wrap items-center justify-between gap-2"></div>
+        <div id="b2-mushaf-status" class="text-xs font-semibold text-stoneMuted"></div>
         <div id="b2-mushaf-controls" class="hidden flex-wrap items-center gap-2">
-          <input id="b2-surah-search" type="search" placeholder="ابحث عن سورة بالاسم أو الرقم..." class="flex-1 min-w-[180px] px-3 py-2 rounded-xl border bg-white text-sm" />
-          <select id="b2-reciter-select" class="px-3 py-2 rounded-xl border bg-white text-xs font-bold">
+          <input id="b2-surah-search" type="search" placeholder="ابحث عن سورة بالاسم أو الرقم..." class="flex-1 min-w-[180px] px-3 py-2 rounded-xl border border-sandstone bg-alabaster text-ink text-sm" />
+          <select id="b2-reciter-select" class="px-3 py-2 rounded-xl border border-sandstone bg-alabaster text-ink text-xs font-bold">
             <option value="Alafasy_128kbps">مشاري العفاسي</option>
             <option value="Husary_128kbps">محمود خليل الحصري</option>
             <option value="Minshawy_Murattal_128kbps">محمد صديق المنشاوي</option>
           </select>
           <div class="flex items-center gap-1 shrink-0">
-            <button id="b2-qfont-dec" type="button" class="px-2.5 py-1.5 rounded-lg bg-stone-200 text-xs font-bold shrink-0">أ-</button>
-            <button id="b2-qfont-rst" type="button" class="px-2.5 py-1.5 rounded-lg bg-stone-200 text-xs font-bold shrink-0">أ</button>
-            <button id="b2-qfont-inc" type="button" class="px-2.5 py-1.5 rounded-lg bg-stone-200 text-xs font-bold shrink-0">أ+</button>
+            <button id="b2-qfont-dec" type="button" class="px-2.5 py-1.5 rounded-lg bg-parchment border border-sandstone text-ink text-xs font-bold shrink-0">أ-</button>
+            <button id="b2-qfont-rst" type="button" class="px-2.5 py-1.5 rounded-lg bg-parchment border border-sandstone text-ink text-xs font-bold shrink-0">أ</button>
+            <button id="b2-qfont-inc" type="button" class="px-2.5 py-1.5 rounded-lg bg-parchment border border-sandstone text-ink text-xs font-bold shrink-0">أ+</button>
           </div>
         </div>
         <div id="b2-surah-grid" class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2 max-h-60 overflow-y-auto"></div>
-        <div id="b2-surah-reader" class="hidden p-4 rounded-2xl bg-[#FBF8F1] border border-amber-900/15 space-y-3"></div>
+        <div id="b2-surah-reader" class="hidden p-4 rounded-2xl bg-parchment border border-sandstone text-ink space-y-3"></div>
       </div>
     `;
     tab.prepend(section);
@@ -435,6 +611,269 @@
     document.getElementById('b2-surah-search').oninput = () => renderSurahGrid();
 
     refreshWirdSummary();
+    mountKhatmaPlansAndRecitation(section);
+
+    const switchSpiritualView = (view) => {
+      const mCard = document.getElementById('b2-mushaf-card');
+      const kBox = document.getElementById('b2-khatma-plans-box');
+      const rBox = document.getElementById('b2-recitation-section');
+      if (mCard) mCard.classList.toggle('hidden', view !== 'mushaf');
+      if (kBox) kBox.classList.toggle('hidden', view !== 'khatma');
+      if (rBox) rBox.classList.toggle('hidden', view !== 'recitation');
+      section.querySelectorAll('[data-sp-view]').forEach(btn => {
+        const active = btn.dataset.spView === view;
+        btn.className = `px-2.5 py-2 rounded-xl text-xs font-extrabold transition ${
+          active ? 'bg-emeraldDeep text-alabaster' : 'bg-parchment text-ink border border-sandstone'
+        }`;
+      });
+    };
+
+    section.querySelectorAll('[data-sp-view]').forEach(btn => {
+      btn.addEventListener('click', () => switchSpiritualView(btn.dataset.spView));
+    });
+    switchSpiritualView('mushaf');
+  }
+
+  function mountKhatmaPlansAndRecitation(container) {
+    if (!container || document.getElementById('b2-khatma-plans-box')) return;
+
+    // A) Tiered Khatmah Plans
+    const planBox = document.createElement('div');
+    planBox.id = 'b2-khatma-plans-box';
+    planBox.className = 'p-4 rounded-2xl bg-alabaster border border-sandstone shadow-sm space-y-3';
+    container.appendChild(planBox);
+
+    function renderKhatmaPlans() {
+      const savedPlan = localStorage.getItem('bedaya_khatma_plan_v1') || 'easy';
+      const plans = WirdMod.KHATMA_PLANS || {};
+      const activeKhatma = (syncMgr.localState?.quran?.khatmas || []).find(k => !k.completed) || { pagesRead: 0 };
+      const proj = WirdMod.getKhatmaPlanProjection ? WirdMod.getKhatmaPlanProjection(activeKhatma, savedPlan) : null;
+
+      planBox.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="font-extrabold text-emeraldDeep text-base">🗓️ خطط ختم القرآن المتدرجة</h3>
+          ${proj ? `<span class="text-xs font-bold text-goldDark">المتبقي: ${proj.remainingPages} صفحة (~${proj.estimatedDaysLeft} يوم)</span>` : ''}
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+          ${Object.values(plans).map(pl => {
+            const active = pl.id === savedPlan;
+            return `
+              <button type="button" data-khatma-plan="${pl.id}" class="p-3 rounded-xl border text-right transition ${active ? 'bg-emeraldDeep text-alabaster border-emeraldDeep' : 'bg-parchment text-ink border-sandstone'}">
+                <div class="font-bold">${escapeHtml(pl.label)}</div>
+                <div class="opacity-80 mt-0.5">${escapeHtml(pl.description)}</div>
+              </button>
+            `;
+          }).join('')}
+        </div>
+        ${proj ? `<div class="text-xs text-stoneMuted">📅 موعد الختمة المتوقع بهذه الخطة: <strong class="text-emeraldDeep">${proj.estimatedFinishDateKey}</strong></div>` : ''}
+      `;
+
+      planBox.querySelectorAll('[data-khatma-plan]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          localStorage.setItem('bedaya_khatma_plan_v1', btn.dataset.khatmaPlan);
+          renderKhatmaPlans();
+        });
+      });
+    }
+    renderKhatmaPlans();
+
+    // B) Quran Recitation Section ("التسميع") with 2 clear options
+    const recEngine = root.BedayaRecitationEngine;
+    if (!recEngine) return;
+
+    const recBox = document.createElement('div');
+    recBox.id = 'b2-recitation-section';
+    recBox.className = 'p-4 rounded-2xl bg-alabaster border border-sandstone shadow-sm space-y-3';
+    container.appendChild(recBox);
+
+    let recMode = 'silent'; // 'mic' | 'silent'
+    let recScope = 'juz_amma';
+    let recSurahNum = 112;
+    let currentChallenge = null;
+    let targetWords = [];
+    let matchedCount = 0;
+    let revealedSilentCount = 0;
+    let silentQuiz = null;
+    let speechRec = null;
+    let isListening = false;
+
+    function stopMic() {
+      isListening = false;
+      if (speechRec) {
+        try { speechRec.stop(); } catch (_) {}
+        speechRec = null;
+      }
+    }
+
+    async function loadNewChallenge() {
+      stopMic();
+      if (!quranData) {
+        await loadAndVerifyMushaf();
+      }
+      if (!Array.isArray(quranData) || !quranData.length) return;
+      currentChallenge = recEngine.pickRandomChallenge(quranData, { scope: recScope, surahNumber: recSurahNum, ayahCount: 2 });
+      const combined = currentChallenge.ayahs.map(a => a.text).join(' ');
+      targetWords = recEngine.tokenizeWords(combined);
+      matchedCount = 0;
+      revealedSilentCount = 0;
+      silentQuiz = recEngine.buildSilentQuizQuestion(currentChallenge.ayahs[0], quranData);
+      renderRecitationUI();
+    }
+
+    function renderRecitationUI() {
+      const micSupported = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+      recBox.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="font-extrabold text-emeraldDeep text-lg">🎯 التسميع واختبار الحفظ العشوائي</h3>
+            <p class="text-xs text-stoneMuted">اختر الطريقة المناسبة لك من الخيارين:</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <select id="b2-rec-scope" class="px-2.5 py-1.5 rounded-xl border border-sandstone bg-parchment text-ink text-xs font-bold">
+              <option value="juz_amma" ${recScope === 'juz_amma' ? 'selected' : ''}>عشوائي: جزء عمّ</option>
+              <option value="all" ${recScope === 'all' ? 'selected' : ''}>عشوائي: المصحف كامل</option>
+              <option value="surah" ${recScope === 'surah' ? 'selected' : ''}>سورة محددة</option>
+            </select>
+            ${recScope === 'surah' ? `
+              <select id="b2-rec-surah" class="px-2.5 py-1.5 rounded-xl border border-sandstone bg-parchment text-ink text-xs font-bold max-w-[150px]">
+                ${(Array.isArray(quranData) ? quranData : []).map(s => `<option value="${s.number}" ${Number(s.number) === Number(recSurahNum) ? 'selected' : ''}>${s.number}. ${escapeHtml(formatDisplaySurahName(s.name))}</option>`).join('') || '<option value="112">جاري تحميل السور...</option>'}
+              </select>
+            ` : ''}
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+          <button id="b2-mode-mic" type="button" class="p-3 rounded-xl border text-right transition ${recMode === 'mic' ? 'bg-emeraldDeep text-alabaster border-emeraldDeep' : 'bg-parchment text-ink border-sandstone'}">
+            <div class="font-bold">🎙️ الخيار 1: التسميع بالمايك (تجريبي)</div>
+            <div class="opacity-85 mt-0.5">تسمّع بصوتك ويتابع معك كلمة بكلمة.</div>
+          </button>
+          <button id="b2-mode-silent" type="button" class="p-3 rounded-xl border text-right transition ${recMode === 'silent' ? 'bg-emeraldDeep text-alabaster border-emeraldDeep' : 'bg-parchment text-ink border-sandstone'}">
+            <div class="font-bold">🤫 الخيار 2: التسميع الصامت (بدون مايك)</div>
+            <div class="opacity-85 mt-0.5">مناسب للأماكن الهادئة وبدون نت — دقة 100%.</div>
+          </button>
+        </div>
+
+        ${recMode === 'mic' ? `
+          <div class="p-2.5 rounded-xl bg-amber-500/10 border border-amber-600/30 text-xs text-ink">
+            ℹ️ <strong>ملحوظة مهمة:</strong> ميزة المايك تجريبية وتعتمد على متصفحك؛ قد يحدث أحياناً عدم تطابق في بعض الكلمات القرآنية. إذا واجهت صعوبة أو كنت في مكان هادئ استخدم <strong>التسميع الصامت</strong>.
+          </div>
+        ` : ''}
+
+        <div class="flex flex-wrap gap-2">
+          <button id="b2-rec-new" type="button" class="px-3 py-1.5 rounded-xl bg-goldDark text-alabaster text-xs font-bold">🎲 تحدي عشوائي جديد</button>
+          ${recMode === 'mic' ? `
+            <button id="b2-rec-toggle-mic" type="button" class="px-3 py-1.5 rounded-xl ${isListening ? 'bg-terracotta' : 'bg-emeraldDeep'} text-alabaster text-xs font-bold" ${!micSupported ? 'disabled' : ''}>
+              ${isListening ? '⏹ إيقاف المايك' : '🎙️ ابدأ التسميع بالمايك'}
+            </button>
+            <button id="b2-rec-hint" type="button" class="px-3 py-1.5 rounded-xl bg-parchment border border-sandstone text-ink text-xs font-bold">👁️ كشف كلمة</button>
+          ` : `
+            <button id="b2-rec-reveal-word" type="button" class="px-3 py-1.5 rounded-xl bg-emeraldDeep text-alabaster text-xs font-bold">👁️ اكشف الكلمة التالية</button>
+            <button id="b2-rec-reveal-all" type="button" class="px-3 py-1.5 rounded-xl bg-parchment border border-sandstone text-ink text-xs font-bold">📖 إظهار الكل</button>
+          `}
+        </div>
+
+        <div id="b2-rec-stage" class="p-4 rounded-xl bg-parchment border border-sandstone space-y-3">
+          ${!currentChallenge ? `
+            <p class="text-xs text-stoneMuted">اضغط <strong>«🎲 تحدي عشوائي جديد»</strong> ليختار لك التطبيق آيات عشوائية وتبدأ التسميع.</p>
+          ` : `
+            <div class="text-xs font-bold text-goldDark">
+              ${escapeHtml(formatDisplaySurahName(currentChallenge.surahName))} — الآيات (${currentChallenge.ayahs.map(a => a.numberInSurah).join(' - ')})
+            </div>
+            <div class="font-sacred text-xl leading-loose flex flex-wrap gap-1.5" dir="rtl">
+              ${targetWords.map((w, idx) => {
+                const shown = recMode === 'mic' ? idx < matchedCount : idx < revealedSilentCount;
+                return `<span class="px-1.5 py-0.5 rounded ${shown ? 'bg-emeraldDeep/15 text-emeraldDeep font-bold' : 'bg-sandstone/40 text-transparent select-none'}">${escapeHtml(w.raw)}</span>`;
+              }).join('')}
+            </div>
+            ${recMode === 'silent' && silentQuiz ? `
+              <div class="pt-3 border-t border-sandstone space-y-2">
+                <div class="text-xs font-bold text-emeraldDeep">✍️ أكمل نهاية الآية:</div>
+                <div class="font-sacred text-base text-ink">${escapeHtml(silentQuiz.promptText)}</div>
+                <div class="grid grid-cols-2 gap-2">
+                  ${silentQuiz.options.map(opt => `
+                    <button type="button" data-silent-opt="${escapeHtml(opt)}" class="px-3 py-2 rounded-xl bg-alabaster border border-sandstone text-sm font-sacred text-ink hover:border-emeraldDeep transition">${escapeHtml(opt)}</button>
+                  `).join('')}
+                </div>
+                <div id="b2-silent-quiz-msg" class="text-xs font-bold"></div>
+              </div>
+            ` : ''}
+          `}
+        </div>
+      `;
+
+      document.getElementById('b2-rec-scope').onchange = async e => {
+        recScope = e.target.value;
+        if (recScope === 'surah' && !quranData) {
+          await loadAndVerifyMushaf();
+        }
+        renderRecitationUI();
+      };
+      const surahSel = document.getElementById('b2-rec-surah');
+      if (surahSel) {
+        surahSel.onchange = e => { recSurahNum = Number(e.target.value || 112); };
+      }
+      document.getElementById('b2-mode-mic').onclick = () => { stopMic(); recMode = 'mic'; renderRecitationUI(); };
+      document.getElementById('b2-mode-silent').onclick = () => { stopMic(); recMode = 'silent'; renderRecitationUI(); };
+      document.getElementById('b2-rec-new').onclick = () => loadNewChallenge();
+
+      if (recMode === 'mic') {
+        const hintBtn = document.getElementById('b2-rec-hint');
+        if (hintBtn) hintBtn.onclick = () => {
+          if (matchedCount < targetWords.length) { matchedCount++; renderRecitationUI(); }
+        };
+        const micBtn = document.getElementById('b2-rec-toggle-mic');
+        if (micBtn) micBtn.onclick = () => {
+          if (isListening) { stopMic(); renderRecitationUI(); return; }
+          if (!currentChallenge) { loadNewChallenge(); return; }
+          const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+          if (!SR) return;
+          speechRec = new SR();
+          speechRec.lang = 'ar-SA';
+          speechRec.continuous = true;
+          speechRec.interimResults = true;
+          speechRec.onresult = ev => {
+            let txt = '';
+            for (let i = ev.resultIndex; i < ev.results.length; i++) {
+              txt += ' ' + ev.results[i][0].transcript;
+            }
+            const res = recEngine.evaluateSpokenTranscript(targetWords, txt, matchedCount);
+            if (res.matchedCount !== matchedCount) {
+              matchedCount = res.matchedCount;
+              renderRecitationUI();
+            }
+          };
+          speechRec.onerror = () => { stopMic(); renderRecitationUI(); };
+          speechRec.onend = () => { isListening = false; renderRecitationUI(); };
+          isListening = true;
+          speechRec.start();
+          renderRecitationUI();
+        };
+      } else {
+        const revWord = document.getElementById('b2-rec-reveal-word');
+        if (revWord) revWord.onclick = () => {
+          if (revealedSilentCount < targetWords.length) { revealedSilentCount++; renderRecitationUI(); }
+        };
+        const revAll = document.getElementById('b2-rec-reveal-all');
+        if (revAll) revAll.onclick = () => {
+          revealedSilentCount = targetWords.length;
+          renderRecitationUI();
+        };
+        recBox.querySelectorAll('[data-silent-opt]').forEach(btn => {
+          btn.onclick = () => {
+            const msg = document.getElementById('b2-silent-quiz-msg');
+            if (btn.dataset.silentOpt === silentQuiz.correctWord) {
+              btn.classList.add('bg-emeraldDeep', 'text-alabaster');
+              if (msg) msg.textContent = '✅ أحسنت! إجابة صحيحة.';
+            } else {
+              btn.classList.add('bg-terracotta', 'text-alabaster');
+              if (msg) msg.textContent = `❌ الإجابة الصحيحة: ${silentQuiz.correctWord}`;
+            }
+          };
+        });
+      }
+    }
+
+    renderRecitationUI();
   }
 
   function refreshWirdSummary() {
@@ -445,7 +884,7 @@
     el.innerHTML = `
       <div><strong>الورد اليومي:</strong> ${summary.readVal} / ${summary.goalAmount} (${summary.pct}%) — المتبقي: ${summary.remaining}</div>
       <div><strong>السور المكتملة (❤️):</strong> ${completedCount} / 114</div>
-      <button id="b2-add-wird-page" type="button" class="px-2.5 py-1 rounded-lg bg-[#1B4332] text-white font-bold">+ صفحة ورد</button>
+      <button id="b2-add-wird-page" type="button" class="px-2.5 py-1 rounded-lg bg-emeraldDeep text-alabaster font-bold">+ صفحة ورد</button>
     `;
     document.getElementById('b2-add-wird-page').onclick = async () => {
       await syncMgr.enqueueOp('WIRD_PROGRESS', { date: todayKey(), pagesDelta: 1, ayahsDelta: 15 });
@@ -499,14 +938,14 @@
     const grid = document.getElementById('b2-surah-grid');
     if (!grid || !quranData) return;
     const q = (document.getElementById('b2-surah-search')?.value || '').trim();
-    const list = quranData.filter(s => !q || s.name.includes(q) || String(s.number) === q);
+    const list = quranData.filter(s => !q || s.name.includes(q) || formatDisplaySurahName(s.name).includes(q) || String(s.number) === q);
     grid.innerHTML = list.map(s => {
       const done = WirdMod.isSurahCompleted(syncMgr.localState?.quran, s.number);
       return `
         <button type="button" data-open-surah="${s.number}"
-          class="p-2 rounded-xl border text-right text-xs transition ${activeSurahNum === s.number ? 'bg-[#1B4332] text-white border-[#1B4332]' : 'bg-[#F7F3EA] hover:bg-amber-100 border-amber-900/10'}">
+          class="p-2 rounded-xl border text-right text-xs transition ${activeSurahNum === s.number ? 'bg-emeraldDeep text-alabaster border-emeraldDeep' : 'bg-parchment hover:bg-emeraldDeep/10 text-ink border-sandstone'}">
           <div class="flex items-center justify-between font-bold">
-            <span>${s.number}. ${escapeHtml(s.name)}</span>
+            <span class="font-sacred" dir="rtl">${s.number}. ${escapeHtml(formatDisplaySurahName(s.name))}</span>
             <span>${done ? '❤️' : ''}</span>
           </div>
           <div class="opacity-75 text-[10px]">${s.ayahs.length} آية</div>
@@ -593,23 +1032,23 @@
     box.classList.remove('hidden');
     const done = WirdMod.isSurahCompleted(syncMgr.localState?.quran, surah.number);
     box.innerHTML = `
-      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-amber-900/10 pb-2">
-        <div class="font-extrabold text-base text-[#1B4332]">${escapeHtml(surah.name)} ${done ? '❤️' : ''}</div>
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-sandstone pb-2">
+        <div class="font-extrabold text-base text-emeraldDeep font-sacred" dir="rtl">${escapeHtml(formatDisplaySurahName(surah.name))} ${done ? '❤️' : ''}</div>
         <div class="flex flex-wrap gap-1.5">
           ${done
             ? `<button id="b2-unmark-surah-done" type="button" class="px-3 py-1.5 rounded-lg bg-stone-600 text-white text-xs font-bold">↩️ تراجع عن الإتمام</button>`
             : `<button id="b2-mark-surah-done" type="button" class="px-3 py-1.5 rounded-lg bg-rose-700 text-white text-xs font-bold">❤️ إتمام السورة</button>`
           }
-          <button id="b2-play-continuous" type="button" class="px-3 py-1.5 rounded-lg bg-[#1B4332] text-white text-xs font-bold">▶ تشغيل السورة كاملة</button>
+          <button id="b2-play-continuous" type="button" class="px-3 py-1.5 rounded-lg bg-emeraldDeep text-alabaster text-xs font-bold">▶ تشغيل السورة كاملة</button>
           <button id="b2-pause-audio" type="button" class="px-3 py-1.5 rounded-lg bg-amber-700 text-white text-xs font-bold">⏸ إيقاف مؤقت</button>
           <button id="b2-stop-audio" type="button" class="px-3 py-1.5 rounded-lg bg-stone-700 text-white text-xs font-bold">⏹ إيقاف</button>
         </div>
       </div>
-      <div id="b2-audio-state" class="text-xs font-semibold text-amber-900">اضغط على أي آية لقراءتها، أو اضغط «تشغيل السورة كاملة».</div>
+      <div id="b2-audio-state" class="text-xs font-semibold text-goldDark">اضغط على أي آية لقراءتها، أو اضغط «تشغيل السورة كاملة».</div>
       <div style="font-size:${quranFontScale}%; font-family:'Amiri',serif; line-height:2.3" class="text-right space-y-2 max-h-96 overflow-y-auto pl-2">
         ${surah.ayahs.map(a => `
           <span class="inline hover:bg-amber-200/50 rounded px-1 cursor-pointer transition" data-ayah-num="${a.numberInSurah}">
-            ${escapeHtml(a.text)} <span class="text-xs font-sans text-amber-800 font-bold">﴿${a.numberInSurah}﴾</span>
+            ${escapeHtml(a.text)} <span class="text-xs font-sans text-goldDark font-bold">﴿${a.numberInSurah}﴾</span>
           </span>
         `).join(' ')}
       </div>

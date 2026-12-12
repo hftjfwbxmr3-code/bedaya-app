@@ -6,6 +6,8 @@ const require = createRequire(import.meta.url);
 const merge = require('../js/core/merge-engine.js');
 const quranVal = require('../js/core/quran-validator.js');
 const prayerAlerts = require('../js/core/prayer-alerts.js');
+const WirdEngine = require('../js/core/wird-engine.js');
+const RecitationEngine = require('../js/core/recitation-engine.js');
 
 test('Idempotent op prevents duplicate counting on retry/refresh', () => {
   let state = { adhkarProgress: {}, adhkarTotalReads: 0, appliedOpIds: [] };
@@ -234,4 +236,51 @@ test('Offline queue persists locally, syncs on reconnect, and links anonymous us
   assert.equal(mgr.getStatusSnapshot().isAnonymous, false);
   assert.equal(mgr.getStatusSnapshot().userId, 'user-uuid-1');
   assert.equal(mgr.getStatusSnapshot().email, 'ziyad@example.com');
+});
+
+test('Tiered Khatma plans calculate accurate projections from easy to hard', () => {
+  const khatma = WirdEngine.createKhatma('ختمة تجريبية', 1);
+  const easy = WirdEngine.getKhatmaPlanProjection(khatma, 'easy', new Date(2026, 0, 1));
+  const medium = WirdEngine.getKhatmaPlanProjection(khatma, 'medium', new Date(2026, 0, 1));
+  const hard = WirdEngine.getKhatmaPlanProjection(khatma, 'hard', new Date(2026, 0, 1));
+  assert.equal(easy.estimatedDaysLeft, 151);
+  assert.equal(medium.estimatedDaysLeft, 31);
+  assert.equal(hard.estimatedDaysLeft, 16);
+});
+
+test('Recitation engine normalizes Quranic Arabic, evaluates speech, and builds silent quiz', () => {
+  assert.equal(
+    RecitationEngine.normalizeArabicQuran('إِنَّ مَعَ الْعُسْرِ يُسْرًا'),
+    'ان مع العسر يسرا'
+  );
+  const mockSurahs = [
+    {
+      number: 94,
+      name: 'الشرح',
+      ayahs: [
+        { numberInSurah: 5, text: 'فَإِنَّ مَعَ الْعُسْرِ يُسْرًا' },
+        { numberInSurah: 6, text: 'إِنَّ مَعَ الْعُسْرِ يُسْرًا' }
+      ]
+    },
+    {
+      number: 112,
+      name: 'الإخلاص',
+      ayahs: [
+        { numberInSurah: 1, text: 'قُلْ هُوَ اللَّهُ أَحَدٌ' },
+        { numberInSurah: 2, text: 'اللَّهُ الصَّمَدُ' }
+      ]
+    }
+  ];
+  const challenge = RecitationEngine.pickRandomChallenge(mockSurahs, { scope: 'juz_amma', ayahCount: 2 });
+  const specific = RecitationEngine.pickRandomChallenge(mockSurahs, { scope: 'surah', surahNumber: 112, ayahCount: 2 });
+  assert.equal(specific.surahNumber, 112);
+  assert.ok(challenge && challenge.ayahs.length === 2);
+
+  const words = RecitationEngine.tokenizeWords('فَإِنَّ مَعَ الْعُسْرِ يُسْرًا');
+  const res = RecitationEngine.evaluateSpokenTranscript(words, 'فان مع العسر', 0);
+  assert.equal(res.matchedCount, 3);
+  assert.equal(res.completed, false);
+
+  const quiz = RecitationEngine.buildSilentQuizQuestion(mockSurahs[0].ayahs[0], mockSurahs);
+  assert.ok(quiz && quiz.options.length === 4 && quiz.options.includes('يُسْرًا'));
 });

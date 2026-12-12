@@ -1,0 +1,165 @@
+/**
+ * Bedaya Pure Quran Recitation & Silent Memorization Engine
+ * Zero DOM dependencies — tested in Node.js & Browser.
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory();
+  } else {
+    root.BedayaRecitationEngine = factory();
+  }
+}(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+
+  function normalizeArabicQuran(text) {
+    if (!text) return '';
+    return String(text)
+      // Remove Tashkeel, Quranic annotation marks, and Tatweel
+      .replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, '')
+      // Normalize Alef variants (including Alef Wasla \u0671)
+      .replace(/[\u0622\u0623\u0625\u0671]/g, 'ا')
+      // Normalize Ta Marbuta & Alef Maqsura for forgiving spoken matching
+      .replace(/ة/g, 'ه')
+      .replace(/ى/g, 'ي')
+      // Remove punctuation and non-Arabic/space characters
+      .replace(/[^\u0621-\u064A\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function tokenizeWords(text) {
+    const raw = String(text || '').trim().split(/\s+/).filter(Boolean);
+    return raw.map((w, idx) => ({
+      index: idx,
+      raw: w,
+      norm: normalizeArabicQuran(w)
+    })).filter(item => item.norm.length > 0);
+  }
+
+  function pickRandomChallenge(surahs, options) {
+    const opts = options || {};
+    const list = Array.isArray(surahs) ? surahs : [];
+    if (list.length === 0) return null;
+
+    // Filter by scope: 'surah' (specific surahNumber), 'juz_amma' (78..114), or 'all'
+    let pool = list;
+    if (opts.scope === 'surah' && opts.surahNumber) {
+      pool = list.filter(s => Number(s.number) === Number(opts.surahNumber));
+    } else if (opts.scope === 'juz_amma') {
+      pool = list.filter(s => Number(s.number) >= 78 && Number(s.number) <= 114);
+    }
+    if (pool.length === 0) pool = list;
+
+    const surah = pool[Math.floor(Math.random() * pool.length)];
+    const ayahs = Array.isArray(surah.ayahs) ? surah.ayahs : [];
+    if (ayahs.length === 0) return null;
+
+    const count = Math.min(ayahs.length, Math.max(1, Number(opts.ayahCount || 3)));
+    const maxStart = Math.max(0, ayahs.length - count);
+    const startIndex = Math.floor(Math.random() * (maxStart + 1));
+    const slice = ayahs.slice(startIndex, startIndex + count);
+
+    return {
+      surahNumber: surah.number,
+      surahName: surah.name,
+      startIndex,
+      ayahs: slice.map(a => ({
+        numberInSurah: a.numberInSurah,
+        text: a.text
+      }))
+    };
+  }
+
+  /**
+   * Forgiving sequential matcher for browser Web Speech API transcripts.
+   * Advances matchedCount whenever spoken words match upcoming target words.
+   */
+  function evaluateSpokenTranscript(targetWords, spokenText, currentMatchedCount) {
+    const target = Array.isArray(targetWords) ? targetWords : [];
+    const spoken = tokenizeWords(spokenText);
+    let cursor = Math.max(0, Math.min(target.length, Number(currentMatchedCount || 0)));
+
+    for (let i = 0; i < spoken.length && cursor < target.length; i++) {
+      const sp = spoken[i].norm;
+      if (!sp) continue;
+
+      // Check exact match or 1-word lookahead (in case speech API skipped a short particle)
+      if (target[cursor].norm === sp) {
+        cursor += 1;
+      } else if (cursor + 1 < target.length && target[cursor + 1].norm === sp) {
+        cursor += 2;
+      }
+    }
+
+    return {
+      matchedCount: cursor,
+      totalWords: target.length,
+      completed: target.length > 0 && cursor >= target.length,
+      pct: target.length > 0 ? Math.min(100, Math.round((cursor / target.length) * 100)) : 0
+    };
+  }
+
+  /**
+   * Builds a 4-option offline fill-in-the-last-word quiz for a given ayah.
+   */
+  function buildSilentQuizQuestion(ayah, allSurahs) {
+    const words = String(ayah?.text || '').trim().split(/\s+/).filter(Boolean);
+    if (words.length < 3) return null;
+
+    const correctWord = words[words.length - 1];
+    const correctNorm = normalizeArabicQuran(correctWord);
+    const promptText = words.slice(0, -1).join(' ') + ' ......';
+
+    const distractors = [];
+    const seen = new Set([correctNorm]);
+    const poolSurahs = Array.isArray(allSurahs) ? allSurahs : [];
+
+    // Collect candidate ending words from nearby/random ayahs
+    let attempts = 0;
+    while (distractors.length < 3 && attempts < 120 && poolSurahs.length > 0) {
+      attempts++;
+      const s = poolSurahs[Math.floor(Math.random() * poolSurahs.length)];
+      if (!s || !Array.isArray(s.ayahs) || s.ayahs.length === 0) continue;
+      const a = s.ayahs[Math.floor(Math.random() * s.ayahs.length)];
+      const wList = String(a?.text || '').trim().split(/\s+/).filter(Boolean);
+      if (wList.length === 0) continue;
+      const candidate = wList[wList.length - 1];
+      const candNorm = normalizeArabicQuran(candidate);
+      if (candNorm.length >= 2 && !seen.has(candNorm)) {
+        seen.add(candNorm);
+        distractors.push(candidate);
+      }
+    }
+
+    const fallbackWords = ['العليم', 'الحكيم', 'الرحيم', 'القدير', 'المبين'];
+    for (const fw of fallbackWords) {
+      if (distractors.length >= 3) break;
+      const fn = normalizeArabicQuran(fw);
+      if (!seen.has(fn)) {
+        seen.add(fn);
+        distractors.push(fw);
+      }
+    }
+
+    const options = [correctWord, ...distractors.slice(0, 3)];
+    // Deterministic or random shuffle
+    for (let i = options.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [options[i], options[j]] = [options[j], options[i]];
+    }
+
+    return {
+      promptText,
+      correctWord,
+      options
+    };
+  }
+
+  return {
+    normalizeArabicQuran,
+    tokenizeWords,
+    pickRandomChallenge,
+    evaluateSpokenTranscript,
+    buildSilentQuizQuestion
+  };
+}));
