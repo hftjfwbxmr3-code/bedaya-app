@@ -229,10 +229,53 @@
   }
 
 
+  function buildCustomChallenge(surahs, options) {
+    const opts = options || {};
+    const list = Array.isArray(surahs) ? surahs : [];
+    if (list.length === 0) return null;
+
+    if (opts.scope === 'surah' && opts.surahNumber) {
+      const surah = list.find(s => Number(s.number) === Number(opts.surahNumber));
+      if (!surah || !Array.isArray(surah.ayahs) || surah.ayahs.length === 0) return null;
+      const total = surah.ayahs.length;
+      const from = Math.max(1, Math.min(total, Number(opts.fromAyah || 1)));
+      const to = Math.max(from, Math.min(total, Number(opts.toAyah || total)));
+      const slice = surah.ayahs.slice(from - 1, to);
+
+      const stripLeadingBasmala = (surahNum, ayahNum, text) => {
+        if (surahNum === 1 || surahNum === 9 || ayahNum !== 1) return text;
+        const parts = String(text || '').trim().split(/\s+/);
+        if (parts.length > 4) {
+          const firstFour = parts.slice(0, 4).map(normalizeArabicQuran).join(' ');
+          if (firstFour === 'بسم الله الرحمن الرحيم') {
+            return parts.slice(4).join(' ');
+          }
+        }
+        return text;
+      };
+
+      return {
+        surahNumber: surah.number,
+        surahName: surah.name,
+        startIndex: from - 1,
+        fromAyah: from,
+        toAyah: to,
+        totalAyahsInSurah: total,
+        ayahs: slice.map(a => ({
+          numberInSurah: a.numberInSurah,
+          text: stripLeadingBasmala(surah.number, a.numberInSurah, a.text)
+        }))
+      };
+    }
+
+    return pickRandomChallenge(list, opts);
+  }
+
   return {
     normalizeArabicQuran,
     tokenizeWords,
     pickRandomChallenge,
+    buildCustomChallenge,
     evaluateSpokenTranscript,
     buildSilentQuizQuestion,
     buildWordStepQuiz

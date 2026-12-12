@@ -3807,6 +3807,9 @@
           getState: () => StateStore.getState(),
           saveState: () => StateStore.saveState(),
           renderAll: () => { PrayerEngine.clearCache(); renderAll(); },
+          renderAdhkar: () => renderAdhkar(),
+          getAdhkarData: () => ADHKAR_DATA,
+          pushUndo: (lbl) => StateStore.pushUndo(lbl),
           showToast: (msg) => showToast(msg),
           getTodayKey: () => StateStore.getTodayKey()
         };
@@ -3815,14 +3818,14 @@
   </script>
 
   <!-- Bedaya v2 Modular Architecture -->
-  <script src="./js/config.js?v=17"></script>
-  <script src="./js/core/merge-engine.js?v=17"></script>
-  <script src="./js/core/quran-validator.js?v=17"></script>
-  <script src="./js/core/wird-engine.js?v=17"></script>
-  <script src="./js/core/recitation-engine.js?v=17"></script>
-  <script src="./js/core/prayer-alerts.js?v=17"></script>
-  <script src="./js/core/storage-sync.js?v=17"></script>
-  <script src="./js/data/hisn-adhkar.js?v=17"></script>
-  <script src="./js/ui/bedaya-v2-bridge.js?v=17"></script>
+  <script src="./js/config.js?v=18"></script>
+  <script src="./js/core/merge-engine.js?v=18"></script>
+  <script src="./js/core/quran-validator.js?v=18"></script>
+  <script src="./js/core/wird-engine.js?v=18"></script>
+  <script src="./js/core/recitation-engine.js?v=18"></script>
+  <script src="./js/core/prayer-alerts.js?v=18"></script>
+  <script src="./js/core/storage-sync.js?v=18"></script>
+  <script src="./js/data/hisn-adhkar.js?v=18"></script>
+  <script src="./js/ui/bedaya-v2-bridge.js?v=18"></script>
 </body>
 </html>

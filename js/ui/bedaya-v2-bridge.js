@@ -363,9 +363,8 @@
 
     document.getElementById('b2-adhkar-search').addEventListener('input', (e) => {
       const q = e.target.value.trim();
-      const cards = tab.querySelectorAll('[data-dhikr-card], .rounded-2xl');
+      const cards = tab.querySelectorAll('[data-dhikr-card], [data-fav-card], #b2-hisn-items > div');
       cards.forEach(c => {
-        if (c.id === 'b2-adhkar-toolbar' || c.id === 'b2-hisn-box') return;
         const txt = c.textContent || '';
         c.style.display = (!q || txt.includes(q)) ? '' : 'none';
       });
@@ -408,6 +407,19 @@
         }
       } catch (_) {}
     };
+    const getCanonicalMainDhikr = (id) => {
+      try {
+        const data = root.BedayaCore?.getAdhkarData?.();
+        if (!data) return null;
+        for (const list of Object.values(data)) {
+          if (!Array.isArray(list)) continue;
+          const found = list.find(x => x.id === id);
+          if (found) return found;
+        }
+      } catch (_) {}
+      return null;
+    };
+
     const loadFavCounts = () => {
       try {
         const raw = JSON.parse(localStorage.getItem(FAV_COUNT_KEY) || '{}');
@@ -419,6 +431,30 @@
       try {
         localStorage.setItem(FAV_COUNT_KEY, JSON.stringify({ date: todayKey(), counts }));
       } catch (_) {}
+    };
+    const getEffectiveFavCount = (id) => {
+      const coreCounts = root.BedayaCore?.getState?.()?.adhkarCounts;
+      if (getCanonicalMainDhikr(id) && coreCounts && coreCounts[id] != null) {
+        return Number(coreCounts[id] || 0);
+      }
+      return Number(loadFavCounts()[id] || 0);
+    };
+    const incrementEffectiveFavCount = (id, target) => {
+      const core = root.BedayaCore;
+      if (getCanonicalMainDhikr(id) && core?.getState) {
+        core.pushUndo?.('عدّ ذكر');
+        const st = core.getState();
+        st.adhkarCounts = st.adhkarCounts || {};
+        const cur = Number(st.adhkarCounts[id] || 0);
+        st.adhkarCounts[id] = cur >= target ? 0 : cur + 1;
+        core.saveState?.();
+        core.renderAdhkar?.();
+        return;
+      }
+      const nextCounts = loadFavCounts();
+      const cur = Number(nextCounts[id] || 0);
+      nextCounts[id] = cur >= target ? 0 : cur + 1;
+      saveFavCounts(nextCounts);
     };
 
     const isFav = (id) => loadFavs().some(x => x.id === id);
@@ -439,6 +475,7 @@
       if (typeof renderFavsBox === 'function') renderFavsBox();
       showFavToast(added ? '⭐ تمت الإضافة للمفضلة' : 'تمت الإزالة من المفضلة');
     };
+    root.BedayaFavs = { isFav, toggleFavItem, loadFavs };
 
     const cardsBox = document.getElementById('adhkarCardsContainer');
     const filterBar = tab.querySelector('.adhkar-filter-btn')?.parentElement;
@@ -456,7 +493,6 @@
 
     function renderFavsBox() {
       const favs = loadFavs();
-      const counts = loadFavCounts();
       if (!favs.length) {
         favsBox.innerHTML = `
           <div class="text-center py-8 px-4 space-y-2">
@@ -474,7 +510,7 @@
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
           ${favs.map(item => {
             const target = Number(item.target || 1);
-            const count = Number(counts[item.id] || 0);
+            const count = getEffectiveFavCount(item.id);
             const done = count >= target;
             return `
               <div data-fav-card="${escapeHtml(item.id)}" data-fav-target="${target}" class="p-4 rounded-2xl border transition cursor-pointer select-none flex flex-col justify-between space-y-3 ${done ? 'bg-emeraldSoft border-emeraldMid' : 'bg-parchment border-sandstone hover:border-goldAntique'}">
@@ -507,10 +543,7 @@
         card.addEventListener('click', () => {
           const id = card.dataset.favCard;
           const target = Number(card.dataset.favTarget || 1);
-          const nextCounts = loadFavCounts();
-          const cur = Number(nextCounts[id] || 0);
-          nextCounts[id] = cur >= target ? 0 : cur + 1;
-          saveFavCounts(nextCounts);
+          incrementEffectiveFavCount(id, target);
           renderFavsBox();
         });
       });
@@ -537,11 +570,17 @@
           starBtn.title = 'إضافة إلى المفضلة';
           starBtn.addEventListener('click', (ev) => {
             ev.stopPropagation();
-            const title = card.querySelector('h4')?.textContent?.trim() || '';
-            const text = card.querySelector('p')?.textContent?.trim() || '';
-            const target = Number(card.dataset.dhikrTarget || 1);
-            const source = headerRow.querySelector('span')?.textContent?.trim() || '';
-            toggleFavItem({ id, title, text, target, source });
+            const canon = getCanonicalMainDhikr(id);
+            const item = canon
+              ? { id: canon.id, title: canon.title, text: canon.text, target: canon.target, source: canon.source }
+              : {
+                  id,
+                  title: card.querySelector('h4')?.textContent?.trim() || '',
+                  text: Array.from(card.querySelectorAll('p')).map(p => p.textContent.trim()).filter(Boolean).join('\n'),
+                  target: Number(card.dataset.dhikrTarget || 1),
+                  source: headerRow.querySelector('span')?.textContent?.trim() || ''
+                };
+            toggleFavItem(item);
           });
           headerRow.appendChild(starBtn);
         }
@@ -748,7 +787,10 @@
       <div id="b2-bg-push-box" class="pt-2 border-t border-sandstone/70 flex flex-col gap-1.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="text-xs font-bold text-emeraldDeep">🔔 إشعارات الخلفية (حتى والتطبيق مغلق):</span>
-          <button id="b2-enable-bg-push" type="button" class="px-3 py-1.5 rounded-xl bg-emeraldDeep text-alabaster text-xs font-bold">🔔 تفعيل إشعارات الخلفية</button>
+          <div class="flex flex-wrap gap-1.5">
+            <button id="b2-enable-bg-push" type="button" class="px-3 py-1.5 rounded-xl bg-emeraldDeep text-alabaster text-xs font-bold">🔔 تفعيل إشعارات الخلفية</button>
+            <button id="b2-btn-disable-push" type="button" class="px-3 py-1.5 rounded-xl bg-parchment border border-sandstone text-ink text-xs font-bold">🔕 إيقاف</button>
+          </div>
         </div>
         <div id="b2-bg-push-status" class="text-[11px] text-stoneMuted"></div>
       </div>
@@ -830,11 +872,12 @@
           } else if (CFG.SUPABASE_ANON_KEY && CFG.SUPABASE_ANON_KEY.startsWith('eyJ')) {
             pushHeaders['Authorization'] = `Bearer ${CFG.SUPABASE_ANON_KEY}`;
           }
-          const res = await fetch(`${CFG.SUPABASE_URL}/rest/v1/bedaya_push_subscriptions`, {
+          const res = await fetch(`${CFG.SUPABASE_URL}/rest/v1/bedaya_push_subscriptions?on_conflict=endpoint`, {
             method: 'POST',
             headers: pushHeaders,
             body: JSON.stringify({
               endpoint: jsonSub.endpoint,
+              user_id: syncMgr.session?.user?.id || null,
               p256dh: jsonSub.keys?.p256dh || '',
               auth: jsonSub.keys?.auth || '',
               lat: loc.lat || 30.7251,
@@ -847,12 +890,43 @@
           });
           if (!res.ok) {
             const errTxt = await res.text().catch(() => '');
+            if (res.status === 403 && errTxt.includes('42501')) {
+              throw new Error('HTTP 403 (42501): يلزم تنفيذ صلاحيات GRANT لجدول bedaya_push_subscriptions في Supabase SQL Editor من ملف supabase/schema.sql');
+            }
             throw new Error(`HTTP ${res.status}${errTxt ? ': ' + errTxt.slice(0, 80) : ''}`);
           }
           pushStatus.textContent = '✅ تم تفعيل إشعارات الخلفية بنجاح! ستصلك التنبيهات حتى والتطبيق مغلق.';
         } catch (err) {
           const reason = err?.message ? ` (${err.message})` : '';
           pushStatus.textContent = `⚠️ تعذر ربط إشعارات الخلفية حالياً${reason}.`;
+        }
+      });
+    }
+    const btnDisablePush = document.getElementById('b2-btn-disable-push');
+    if (btnDisablePush && pushStatus) {
+      btnDisablePush.addEventListener('click', async () => {
+        try {
+          if ('serviceWorker' in navigator) {
+            const reg = await navigator.serviceWorker.getRegistration('./sw.js');
+            const sub = await reg?.pushManager?.getSubscription();
+            if (sub) {
+              const endpoint = sub.endpoint;
+              await sub.unsubscribe();
+              if (CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY && endpoint) {
+                const headers = { 'apikey': CFG.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' };
+                const tok = syncMgr.session?.access_token;
+                if (tok) headers['Authorization'] = `Bearer ${tok}`;
+                await fetch(`${CFG.SUPABASE_URL}/rest/v1/bedaya_push_subscriptions?endpoint=eq.${encodeURIComponent(endpoint)}`, {
+                  method: 'PATCH',
+                  headers,
+                  body: JSON.stringify({ enabled: false })
+                }).catch(() => {});
+              }
+            }
+          }
+          pushStatus.textContent = '🔕 تم إيقاف إشعارات الخلفية على هذا الجهاز.';
+        } catch (e) {
+          pushStatus.textContent = `⚠️ تعذر إيقاف الاشتراك: ${e.message}`;
         }
       });
     }
@@ -936,7 +1010,13 @@
     };
 
     section.querySelectorAll('[data-sp-view]').forEach(btn => {
-      btn.addEventListener('click', () => switchSpiritualView(btn.dataset.spView));
+      btn.addEventListener('click', async () => {
+        switchSpiritualView(btn.dataset.spView);
+        if (btn.dataset.spView === 'recitation' && !quranData) {
+          await loadAndVerifyMushaf();
+          document.getElementById('b2-rec-scope')?.dispatchEvent(new Event('change'));
+        }
+      });
     });
     switchSpiritualView('mushaf');
   }
@@ -996,6 +1076,8 @@
     let recMode = 'silent'; // 'mic' | 'silent'
     let recScope = 'juz_amma';
     let recSurahNum = 112;
+    let recFromAyah = 1;
+    let recToAyah = 4;
     let currentChallenge = null;
     let targetWords = [];
     let matchedCount = 0;
@@ -1038,7 +1120,9 @@
       const stage = document.getElementById('b2-rec-stage');
       if (!stage) return;
       if (!currentChallenge) {
-        stage.innerHTML = `<p class="text-xs text-stoneMuted">اضغط <strong>«🎲 تحدي عشوائي جديد»</strong> ليختار لك التطبيق آيات عشوائية وتبدأ التسميع.</p>`;
+        stage.innerHTML = recScope === 'surah'
+          ? `<p class="text-xs text-stoneMuted">اختر السورة ونطاق الآيات ثم اضغط <strong>«🎯 ابدأ التسميع المحدد»</strong> لبدء التسميع من أول آية محددة.</p>`
+          : `<p class="text-xs text-stoneMuted">اضغط <strong>«🎲 تحدي عشوائي جديد»</strong> ليختار لك التطبيق آيات عشوائية وتبدأ التسميع.</p>`;
         return;
       }
       stage.innerHTML = `
@@ -1092,8 +1176,14 @@
                   renderStageOnly();
                 }, 320);
               } else {
-                if (msg) msg.textContent = '🎉 أحسنت! أتممت المقطع كلمة بكلمة — جاري تجهيز تحدٍ جديد...';
-                setTimeout(() => { loadNewChallenge(); }, 950);
+                if (recScope === 'surah') {
+                  if (msg) msg.textContent = '🎉 ما شاء الله! أتممت السورة / النطاق المحدد بالكامل.';
+                  silentQuiz = null;
+                  renderStageOnly();
+                } else {
+                  if (msg) msg.textContent = '🎉 أحسنت! أتممت المقطع كلمة بكلمة — جاري تجهيز تحدٍ جديد...';
+                  setTimeout(() => { loadNewChallenge(); }, 950);
+                }
               }
             } else {
               btn.classList.add('bg-terracotta', 'text-alabaster');
@@ -1107,11 +1197,26 @@
     async function loadNewChallenge() {
       stopMic();
       lastHeardText = '';
+      micErrorMsg = '';
       if (!quranData) {
         await loadAndVerifyMushaf();
       }
       if (!Array.isArray(quranData) || !quranData.length) return;
-      currentChallenge = recEngine.pickRandomChallenge(quranData, { scope: recScope, surahNumber: recSurahNum, ayahCount: 2 });
+      if (recScope === 'surah') {
+        const sObj = quranData.find(s => Number(s.number) === Number(recSurahNum)) || quranData[0];
+        const total = sObj?.ayahs?.length || 1;
+        recSurahNum = sObj.number;
+        recFromAyah = Math.max(1, Math.min(total, Number(recFromAyah || 1)));
+        recToAyah = Math.max(recFromAyah, Math.min(total, Number(recToAyah || total)));
+        currentChallenge = recEngine.buildCustomChallenge(quranData, {
+          scope: 'surah',
+          surahNumber: recSurahNum,
+          fromAyah: recFromAyah,
+          toAyah: recToAyah
+        });
+      } else {
+        currentChallenge = recEngine.pickRandomChallenge(quranData, { scope: recScope, ayahCount: 2 });
+      }
       const combined = currentChallenge.ayahs.map(a => a.text).join(' ');
       targetWords = recEngine.tokenizeWords(combined);
       matchedCount = 0;
@@ -1217,11 +1322,27 @@
               <option value="all" ${recScope === 'all' ? 'selected' : ''}>عشوائي: المصحف كامل</option>
               <option value="surah" ${recScope === 'surah' ? 'selected' : ''}>سورة محددة</option>
             </select>
-            ${recScope === 'surah' ? `
-              <select id="b2-rec-surah" class="px-2.5 py-1.5 rounded-xl border border-sandstone bg-parchment text-ink text-xs font-bold max-w-[150px]">
-                ${(Array.isArray(quranData) ? quranData : []).map(s => `<option value="${s.number}" ${Number(s.number) === Number(recSurahNum) ? 'selected' : ''}>${s.number}. ${escapeHtml(formatDisplaySurahName(s.name))}</option>`).join('') || '<option value="112">جاري تحميل السور...</option>'}
-              </select>
-            ` : ''}
+            ${recScope === 'surah' ? (() => {
+              const selSurah = Array.isArray(quranData) ? (quranData.find(s => Number(s.number) === Number(recSurahNum)) || quranData[0]) : null;
+              const maxA = selSurah?.ayahs?.length || 7;
+              const clampedFrom = Math.max(1, Math.min(maxA, Number(recFromAyah || 1)));
+              const clampedTo = Math.max(clampedFrom, Math.min(maxA, Number(recToAyah || maxA)));
+              return `
+                <select id="b2-rec-surah" class="px-2.5 py-1.5 rounded-xl border border-sandstone bg-parchment text-ink text-xs font-bold max-w-[165px]">
+                  ${(Array.isArray(quranData) ? quranData : []).map(s => `<option value="${s.number}" ${Number(s.number) === Number(recSurahNum) ? 'selected' : ''}>${s.number}. ${escapeHtml(formatDisplaySurahName(s.name))} (${s.ayahs.length})</option>`).join('') || '<option value="112">جاري تحميل السور...</option>'}
+                </select>
+                <div class="flex items-center gap-1 text-xs">
+                  <span class="text-stoneMuted font-bold">من</span>
+                  <select id="b2-rec-from-ayah" class="px-2 py-1.5 rounded-xl border border-sandstone bg-parchment text-ink text-xs font-bold">
+                    ${Array.from({ length: maxA }, (_, i) => i + 1).map(n => `<option value="${n}" ${n === clampedFrom ? 'selected' : ''}>آية ${n}</option>`).join('')}
+                  </select>
+                  <span class="text-stoneMuted font-bold">إلى</span>
+                  <select id="b2-rec-to-ayah" class="px-2 py-1.5 rounded-xl border border-sandstone bg-parchment text-ink text-xs font-bold">
+                    ${Array.from({ length: maxA }, (_, i) => i + 1).map(n => `<option value="${n}" ${n === clampedTo ? 'selected' : ''}>آية ${n}</option>`).join('')}
+                  </select>
+                </div>
+              `;
+            })() : ''}
           </div>
         </div>
 
@@ -1243,7 +1364,7 @@
         ` : ''}
 
         <div class="flex flex-wrap gap-2">
-          <button id="b2-rec-new" type="button" class="px-3 py-1.5 rounded-xl bg-goldDark text-alabaster text-xs font-bold">🎲 تحدي عشوائي جديد</button>
+          <button id="b2-rec-new" type="button" class="px-3 py-1.5 rounded-xl bg-goldDark text-alabaster text-xs font-bold">${recScope === 'surah' ? '🎯 ابدأ التسميع المحدد' : '🎲 تحدي عشوائي جديد'}</button>
           ${recMode === 'mic' ? `
             <button id="b2-rec-toggle-mic" type="button" class="px-3 py-1.5 rounded-xl ${isListening ? 'bg-terracotta' : 'bg-emeraldDeep'} text-alabaster text-xs font-bold" ${!micSupported ? 'disabled' : ''}>
               ${isListening ? '⏹ إيقاف المايك' : '🎙️ ابدأ التسميع بالمايك'}
@@ -1262,17 +1383,64 @@
 
       document.getElementById('b2-rec-scope').onchange = async e => {
         recScope = e.target.value;
-        if (recScope === 'surah' && !quranData) {
-          await loadAndVerifyMushaf();
+        if (recScope === 'surah') {
+          if (!quranData) await loadAndVerifyMushaf();
+          const sObj = Array.isArray(quranData) ? (quranData.find(s => Number(s.number) === Number(recSurahNum)) || quranData[0]) : null;
+          if (sObj) {
+            recSurahNum = sObj.number;
+            recFromAyah = 1;
+            recToAyah = sObj.ayahs.length;
+            await loadNewChallenge();
+            return;
+          }
         }
         renderRecitationUI();
       };
       const surahSel = document.getElementById('b2-rec-surah');
       if (surahSel) {
-        surahSel.onchange = e => { recSurahNum = Number(e.target.value || 112); };
+        surahSel.onchange = async e => {
+          recSurahNum = Number(e.target.value || 1);
+          const sObj = quranData?.find(s => Number(s.number) === recSurahNum);
+          recFromAyah = 1;
+          recToAyah = sObj?.ayahs?.length || 1;
+          await loadNewChallenge();
+        };
       }
-      document.getElementById('b2-mode-mic').onclick = () => { stopMic(); recMode = 'mic'; renderRecitationUI(); };
-      document.getElementById('b2-mode-silent').onclick = () => { stopMic(); recMode = 'silent'; renderRecitationUI(); };
+      const fromSel = document.getElementById('b2-rec-from-ayah');
+      const toSel = document.getElementById('b2-rec-to-ayah');
+      if (fromSel) {
+        fromSel.onchange = async e => {
+          recFromAyah = Number(e.target.value || 1);
+          if (recToAyah < recFromAyah) recToAyah = recFromAyah;
+          await loadNewChallenge();
+        };
+      }
+      if (toSel) {
+        toSel.onchange = async e => {
+          recToAyah = Number(e.target.value || 1);
+          if (recToAyah < recFromAyah) recFromAyah = recToAyah;
+          await loadNewChallenge();
+        };
+      }
+      document.getElementById('b2-mode-mic').onclick = () => {
+        stopMic();
+        micErrorMsg = '';
+        lastHeardText = '';
+        recMode = 'mic';
+        renderRecitationUI();
+      };
+      document.getElementById('b2-mode-silent').onclick = () => {
+        stopMic();
+        micErrorMsg = '';
+        lastHeardText = '';
+        recMode = 'silent';
+        if (currentChallenge && targetWords.length) {
+          silentQuiz = revealedSilentCount < targetWords.length
+            ? recEngine.buildWordStepQuiz(targetWords, revealedSilentCount, quranData)
+            : null;
+        }
+        renderRecitationUI();
+      };
       document.getElementById('b2-rec-new').onclick = () => loadNewChallenge();
 
       if (recMode === 'mic') {
@@ -1287,11 +1455,18 @@
       } else {
         const revWord = document.getElementById('b2-rec-reveal-word');
         if (revWord) revWord.onclick = () => {
-          if (revealedSilentCount < targetWords.length) { revealedSilentCount++; renderStageOnly(); }
+          if (revealedSilentCount < targetWords.length) {
+            revealedSilentCount++;
+            silentQuiz = revealedSilentCount < targetWords.length
+              ? recEngine.buildWordStepQuiz(targetWords, revealedSilentCount, quranData)
+              : null;
+            renderStageOnly();
+          }
         };
         const revAll = document.getElementById('b2-rec-reveal-all');
         if (revAll) revAll.onclick = () => {
           revealedSilentCount = targetWords.length;
+          silentQuiz = null;
           renderStageOnly();
         };
       }
@@ -1457,8 +1632,9 @@
     const done = WirdMod.isSurahCompleted(syncMgr.localState?.quran, surah.number);
     box.innerHTML = `
       <div class="flex flex-wrap items-center justify-between gap-2 border-b border-sandstone pb-2">
-        <div class="font-extrabold text-base text-emeraldDeep font-sacred" dir="rtl">${escapeHtml(formatDisplaySurahName(surah.name))} ${done ? '❤️' : ''}</div>
+        <div class="font-extrabold text-base text-emeraldDeep font-sacred" dir="rtl">${escapeHtml(formatDisplaySurahName(surah.name))} <span class="text-xs font-sans text-stoneMuted font-bold">(${surah.ayahs.length} آية كاملة)</span> ${done ? '❤️' : ''}</div>
         <div class="flex flex-wrap gap-1.5">
+          <button id="b2-mushaf-fav-surah" type="button" class="px-2.5 py-1.5 rounded-lg bg-parchment border border-sandstone text-xs font-bold">${root.BedayaFavs?.isFav(`surah_${surah.number}`) ? '⭐ بالمفضلة' : '☆ للمفضلة'}</button>
           ${done
             ? `<button id="b2-unmark-surah-done" type="button" class="px-3 py-1.5 rounded-lg bg-stone-600 text-white text-xs font-bold">↩️ تراجع عن الإتمام</button>`
             : `<button id="b2-mark-surah-done" type="button" class="px-3 py-1.5 rounded-lg bg-rose-700 text-white text-xs font-bold">❤️ إتمام السورة</button>`
@@ -1469,7 +1645,7 @@
         </div>
       </div>
       <div id="b2-audio-state" class="text-xs font-semibold text-goldDark">اضغط على أي آية لقراءتها، أو اضغط «تشغيل السورة كاملة».</div>
-      <div style="font-size:${quranFontScale}%; font-family:'Amiri',serif; line-height:2.3" class="text-right space-y-2 max-h-96 overflow-y-auto pl-2">
+      <div style="font-size:${quranFontScale}%; font-family:'Amiri',serif; line-height:2.3" class="text-right space-y-2 max-h-[65vh] overflow-y-auto pl-2">
         ${surah.ayahs.map(a => `
           <span class="inline hover:bg-amber-200/50 rounded px-1 cursor-pointer transition" data-ayah-num="${a.numberInSurah}">
             ${escapeHtml(a.text)} <span class="text-xs font-sans text-goldDark font-bold">﴿${a.numberInSurah}﴾</span>
@@ -1478,6 +1654,20 @@
       </div>
     `;
 
+    const btnFavSurah = document.getElementById('b2-mushaf-fav-surah');
+    if (btnFavSurah && root.BedayaFavs) {
+      btnFavSurah.onclick = () => {
+        const fullText = surah.ayahs.map(a => `${a.text} ﴿${a.numberInSurah}﴾`).join(' ');
+        root.BedayaFavs.toggleFavItem({
+          id: `surah_${surah.number}`,
+          title: formatDisplaySurahName(surah.name),
+          text: fullText,
+          target: 1,
+          source: `القرآن الكريم • ${surah.ayahs.length} آية`
+        });
+        renderSurahReader();
+      };
+    }
     const btnMark = document.getElementById('b2-mark-surah-done');
     if (btnMark) {
       btnMark.onclick = async () => {

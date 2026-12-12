@@ -284,3 +284,26 @@ test('Recitation engine normalizes Quranic Arabic, evaluates speech, and builds 
   const quiz = RecitationEngine.buildSilentQuizQuestion(mockSurahs[0].ayahs[0], mockSurahs);
   assert.ok(quiz && quiz.options.length === 4 && quiz.options.includes('يُسْرًا'));
 });
+
+test('Recitation engine buildCustomChallenge returns full surah and exact ayah range', () => {
+  const sampleSurahs = [
+    {
+      number: 95,
+      name: 'سورة التين',
+      ayahs: Array.from({ length: 8 }, (_, i) => ({
+        numberInSurah: i + 1,
+        text: i === 0 ? 'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ وَالتِّينِ وَالزَّيْتُونِ' : `آية رقم ${i + 1}`
+      }))
+    }
+  ];
+  const full = RecitationEngine.buildCustomChallenge(sampleSurahs, { scope: 'surah', surahNumber: 95, fromAyah: 1, toAyah: 8 });
+  assert.equal(full.ayahs.length, 8);
+  assert.equal(full.ayahs[0].numberInSurah, 1);
+  assert.equal(full.ayahs[0].text, 'وَالتِّينِ وَالزَّيْتُونِ');
+  assert.equal(full.ayahs[7].numberInSurah, 8);
+
+  const partial = RecitationEngine.buildCustomChallenge(sampleSurahs, { scope: 'surah', surahNumber: 95, fromAyah: 3, toAyah: 6 });
+  assert.equal(partial.ayahs.length, 4);
+  assert.equal(partial.ayahs[0].numberInSurah, 3);
+  assert.equal(partial.ayahs[3].numberInSurah, 6);
+});

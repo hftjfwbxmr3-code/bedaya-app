@@ -101,5 +101,12 @@ ALTER TABLE public.bedaya_push_subscriptions ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Anyone can upsert own push subscription" ON public.bedaya_push_subscriptions;
 CREATE POLICY "Anyone can upsert own push subscription"
   ON public.bedaya_push_subscriptions FOR ALL
-  USING (auth.uid() = user_id OR user_id IS NULL)
-  WITH CHECK (auth.uid() = user_id OR user_id IS NULL);
+  TO anon, authenticated
+  USING ((auth.uid() IS NOT NULL AND auth.uid() = user_id) OR (auth.uid() IS NULL AND user_id IS NULL))
+  WITH CHECK ((auth.uid() IS NOT NULL AND auth.uid() = user_id) OR (auth.uid() IS NULL AND user_id IS NULL));
+
+-- 6. Explicit Least-Privilege PostgreSQL Role Grants (fixes HTTP 403 / 42501 on PostgREST)
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.bedaya_user_state TO authenticated;
+GRANT SELECT, INSERT ON TABLE public.bedaya_sync_ops TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.bedaya_push_subscriptions TO anon, authenticated;
