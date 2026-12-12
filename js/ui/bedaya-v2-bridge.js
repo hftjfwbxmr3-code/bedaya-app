@@ -908,7 +908,7 @@
     async function fetchDbSubscriptionRows(sess) {
       if (!sess?.access_token || !sess?.user?.id || !CFG.SUPABASE_URL) return { rows: [], error: null };
       try {
-        const r = await fetch(`${CFG.SUPABASE_URL}/rest/v1/bedaya_push_subscriptions?user_id=eq.${encodeURIComponent(sess.user.id)}&select=id,endpoint,user_id,enabled`, {
+        const r = await fetch(`${CFG.SUPABASE_URL}/rest/v1/bedaya_push_subscriptions?user_id=eq.${encodeURIComponent(sess.user.id)}&select=endpoint,user_id,enabled`, {
           headers: {
             'apikey': CFG.SUPABASE_ANON_KEY,
             'Authorization': `Bearer ${sess.access_token}`
