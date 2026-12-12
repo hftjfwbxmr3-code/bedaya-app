@@ -2197,18 +2197,20 @@
             currentStreak: runningStreak,
             bestStreak,
             perPrayer,
-            weakest: findWeakestPrayer(perPrayer),
+            weakest: findWeakestPrayer(perPrayer, activeDays),
             topReason: findTopReason(reasonCounts)
           };
         }
 
-        function findWeakestPrayer(perPrayer) {
+        function findWeakestPrayer(perPrayer, activeDays) {
+          if (!activeDays || activeDays <= 0) return null;
           let weakest = null;
           PRAYERS.forEach(p => {
             const info = perPrayer[p.id];
-            if (info.totalLogged === 0) return;
-            const pct = Math.round((info.done / info.totalLogged) * 100);
-            if (!weakest || pct < weakest.pct) weakest = { id: p.id, name: p.name, pct, totalLogged: info.totalLogged };
+            const pct = Math.round((info.done / activeDays) * 100);
+            if (!weakest || pct < weakest.pct) {
+              weakest = { id: p.id, name: p.name, pct, done: info.done, totalLogged: info.totalLogged };
+            }
           });
           return weakest;
         }
@@ -2589,11 +2591,14 @@
         `).join('');
 
         document.getElementById('weakestPrayerBox').innerHTML = ov.weakest
-          ? (ov.weakest.pct >= 100
-              ? `<div class="font-bold text-emeraldDeep text-base">🏆 ما شاء الله! التزامك 100% في كل الصلوات المسجلة</div>
-                 <p class="text-ink leading-relaxed">مفيش أي صلاة واقعة منك دلوقتي. استمر على الثبات ده وسجّل باقي صلوات اليوم أول بأول.</p>`
-              : `<div class="font-bold text-terracotta text-base">صلاة ${ov.weakest.name} (نسبة الالتزام: ${ov.weakest.pct}%)</div>
-                 <p class="text-ink leading-relaxed">دي أكتر صلاة واقعة منك دلوقتي. ركّز الأسبوع ده على إنك متسيبش صلاة <strong>${ov.weakest.name}</strong> بالذات، واضبط منبه قبلها بـ 10 دقايق.</p>`)
+          ? (ov.overallPct >= 100 && ov.weakest.pct >= 100
+              ? `<div class="font-bold text-emeraldDeep text-base">🏆 ما شاء الله! التزامك 100% في كل الصلوات الخمس</div>
+                 <p class="text-ink leading-relaxed">أتممت الصلوات الخمس بالكامل في الأيام المسجلة. استمر على الثبات ده!</p>`
+              : ov.weakest.totalLogged === 0
+                ? `<div class="font-bold text-terracotta text-base">صلاة ${ov.weakest.name} (0% — غير مسجلة خلال ${ov.activeDays} يوم)</div>
+                   <p class="text-ink leading-relaxed">صلاة <strong>${ov.weakest.name}</strong> لسه متسجلتش في الأيام اللي فاتت. سجّل كل صلواتك الـ 5 في السجل اليومي واضبط منبه قبلها بـ 10 دقايق.</p>`
+                : `<div class="font-bold text-terracotta text-base">صلاة ${ov.weakest.name} (نسبة الالتزام: ${ov.weakest.pct}%)</div>
+                   <p class="text-ink leading-relaxed">دي أكتر صلاة واقعة منك دلوقتي مقارنة بباقي الصلوات. ركّز الأسبوع ده على إنك متسيبش صلاة <strong>${ov.weakest.name}</strong> بالذات، واضبط منبه قبلها بـ 10 دقايق.</p>`)
           : '<p class="text-stoneMuted">ابدأ سجل صلواتك ليوم واحد على الأقل عشان النظام يكتشفلك أضعف صلاة محتاجة تركيز.</p>';
 
         document.getElementById('bottleneckBox').innerHTML = ov.topReason
@@ -2640,7 +2645,7 @@
               label: 'نسبة الالتزام %',
               data: PRAYERS.map(p => {
                 const d = ov.perPrayer[p.id];
-                return d.totalLogged > 0 ? Math.round((d.done / d.totalLogged) * 100) : 0;
+                return ov.activeDays > 0 ? Math.round((d.done / ov.activeDays) * 100) : 0;
               }),
               backgroundColor: ['#1B4332', '#2D6A4F', '#B08D57', '#40916C', '#8C6D3F'],
               borderRadius: 8
@@ -3920,14 +3925,14 @@
   </script>
 
   <!-- Bedaya v2 Modular Architecture -->
-  <script src="./js/config.js?v=21"></script>
-  <script src="./js/core/merge-engine.js?v=21"></script>
-  <script src="./js/core/quran-validator.js?v=21"></script>
-  <script src="./js/core/wird-engine.js?v=21"></script>
-  <script src="./js/core/recitation-engine.js?v=21"></script>
-  <script src="./js/core/prayer-alerts.js?v=21"></script>
-  <script src="./js/core/storage-sync.js?v=21"></script>
-  <script src="./js/data/hisn-adhkar.js?v=21"></script>
-  <script src="./js/ui/bedaya-v2-bridge.js?v=21"></script>
+  <script src="./js/config.js?v=22"></script>
+  <script src="./js/core/merge-engine.js?v=22"></script>
+  <script src="./js/core/quran-validator.js?v=22"></script>
+  <script src="./js/core/wird-engine.js?v=22"></script>
+  <script src="./js/core/recitation-engine.js?v=22"></script>
+  <script src="./js/core/prayer-alerts.js?v=22"></script>
+  <script src="./js/core/storage-sync.js?v=22"></script>
+  <script src="./js/data/hisn-adhkar.js?v=22"></script>
+  <script src="./js/ui/bedaya-v2-bridge.js?v=22"></script>
 </body>
 </html>
